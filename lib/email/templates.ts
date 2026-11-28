@@ -669,6 +669,42 @@ export function buildSupportReplyEmail(params: {
   };
 }
 
+export function buildSupportAckEmail(params: {
+  baseUrl?: string;
+  ticketCode: string;
+  recipientName: string;
+  subject: string;
+  threadId: string;
+}): EmailPayload {
+  const baseUrl = getBaseUrl(params.baseUrl);
+  const first = sanitizeHeaderText(firstName(params.recipientName));
+  const threadUrl = `${baseUrl}/dashboard/support/${encodeURIComponent(params.threadId)}`;
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;">Hello ${escapeHtml(first)},</p>
+    <p style="margin:0 0 14px 0;">Thanks for contacting ShipWell. We have received your message and our team will reply as soon as possible.</p>
+    <p style="margin:0 0 16px 0;padding:14px 16px;border-radius:12px;background:#111827;border:1px solid #1E293B;color:#CBD5E1;font-size:14px;">
+      Subject: <strong style="color:#F1F5F9;">${escapeHtml(params.subject)}</strong><br>
+      Ticket: <strong style="font-family:'JetBrains Mono',Consolas,monospace;color:#34D399;">${escapeHtml(params.ticketCode)}</strong>
+    </p>
+    <p style="margin:0;font-size:13.5px;color:#94A3B8;">You do not need to send it again. Simply reply to this email if you want to add anything.</p>
+  `;
+  return {
+    subject: sanitizeHeaderText(`We received your message [${params.ticketCode}]`),
+    preheader: "We will reply as soon as possible.",
+    html: renderEmailShell({
+      baseUrl,
+      preheader: "We will reply as soon as possible.",
+      heading: "We got your message",
+      bodyHtml,
+      ctaLabel: "View your conversation",
+      ctaUrl: threadUrl,
+      fallbackUrl: threadUrl,
+      footerHtml: `Ticket ${escapeHtml(params.ticketCode)} · This is an automatic confirmation.`,
+    }),
+    text: `Hello ${first},\n\nThanks for contacting ShipWell. We have received your message and our team will reply as soon as possible.\n\nSubject: ${params.subject}\nTicket: ${params.ticketCode}\n\nView: ${threadUrl}`,
+  };
+}
+
 export function buildSupportInboundAdminEmail(params: {
   baseUrl?: string;
   ticketCode: string;

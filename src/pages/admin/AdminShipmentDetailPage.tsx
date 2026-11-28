@@ -22,6 +22,7 @@ import {
 import { auth, db } from "@/lib/firebase";
 import { adminPath, buildPublicTrackingUrl } from "@/lib/host";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { DeliveryProofForm } from "@/components/admin/DeliveryProofForm";
 import { useShipWell } from "@/components/providers/ShipWellProvider";
 import {
   adminAddCheckpoint,
@@ -943,6 +944,10 @@ export default function AdminShipmentDetailPage() {
               </button>
             </form>
           </div>
+
+          {shipment.status === "Delivered" && (
+            <DeliveryProofForm shipment={shipment} onSaved={loadDetail} />
+          )}
 
           {/* 4. CUSTOMS & DUTY CHARGES */}
           {(() => {

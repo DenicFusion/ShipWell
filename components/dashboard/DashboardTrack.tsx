@@ -26,6 +26,7 @@ import { apiFetch } from "@/lib/api-client";
 import { useShipWell } from "@/components/providers/ShipWellProvider";
 import { RouteArcMap, StageStepper } from "@/components/dashboard/RouteArcMap";
 import { CustomsLedger } from "@/components/tracking/CustomsLedger";
+import { DeliveryProofCard } from "@/components/tracking/DeliveryProofCard";
 import { ManualPaymentPanel } from "@/components/payments/ManualPaymentPanel";
 import {
   getEtaSummary,
@@ -846,6 +847,7 @@ function FullTrackedContent({
                 </div>
               </div>
             )}
+          {shipment.deliveryProof && <DeliveryProofCard shipment={shipment} />}
           {(shipment.alerts || []).some((a) => a.kind === "duty") && (
             <CustomsLedger
               shipment={shipment}

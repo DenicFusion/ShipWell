@@ -150,6 +150,7 @@ export interface ShipmentAlert {
   chargeType?: ChargeType | string | null;
   currency?: string;
   holdShipment?: boolean;
+  heldAt?: string;
   title: string;
   message: string;
   amount: number;
@@ -397,6 +398,7 @@ export interface BookingRecord {
 
 export interface ShipmentRecord {
   code: string;
+  deliveryProof?: { receivedBy: string; note: string; at: number; hasPhoto: boolean };
   senderId: string;
   senderEmail: string;
   receiverEmail: string;
