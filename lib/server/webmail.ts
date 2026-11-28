@@ -146,6 +146,106 @@ export async function saveAttachments(
   return { meta, email: atts.map((a) => ({ filename: a.name, content: a.data })) };
 }
 
+/* ───────────── inbound email attachments ───────────── */
+
+const INBOUND_MAX_FILES = 5;
+const INBOUND_MAX_FILE = 8 * 1024 * 1024;
+const INBOUND_MAX_TOTAL = 15 * 1024 * 1024;
+const PART_BYTES = 600 * 1024;
+
+export interface InboundFile {
+  name: string;
+  type: string;
+  bytes: Buffer;
+}
+
+/** Downloads the attachments of a received email from Resend (size-capped, time-boxed). */
+export async function downloadInboundAttachments(
+  apiKey: string,
+  emailId: string
+): Promise<InboundFile[]> {
+  if (!apiKey || !/^[a-zA-Z0-9_-]{4,128}$/.test(emailId)) return [];
+  const started = Date.now();
+  try {
+    const listRes = await fetch(
+      `https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}/attachments`,
+      { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(8000) }
+    );
+    if (!listRes.ok) return [];
+    const list = (await listRes.json()) as {
+      data?: Array<{
+        filename?: string;
+        size?: number;
+        content_type?: string;
+        content_disposition?: string;
+        content_id?: string;
+        download_url?: string;
+      }>;
+    };
+    const out: InboundFile[] = [];
+    let total = 0;
+    for (const a of list.data || []) {
+      if (out.length >= INBOUND_MAX_FILES || Date.now() - started > 20000) break;
+      const size = Number(a.size || 0);
+      const type = String(a.content_type || "application/octet-stream").toLowerCase().split(";")[0].trim();
+      const tinyInline = a.content_disposition === "inline" && a.content_id && size > 0 && size < 6000;
+      if (!a.download_url || tinyInline) continue; // skip signature logos
+      if ((size && size > INBOUND_MAX_FILE) || total + size > INBOUND_MAX_TOTAL) continue;
+      try {
+        const r = await fetch(a.download_url, { signal: AbortSignal.timeout(12000) });
+        if (!r.ok) continue;
+        const bytes = Buffer.from(await r.arrayBuffer());
+        if (bytes.length === 0 || bytes.length > INBOUND_MAX_FILE || total + bytes.length > INBOUND_MAX_TOTAL) continue;
+        total += bytes.length;
+        const name =
+          String(a.filename || "attachment").replace(/[\\/\r\n\0"]/g, "_").slice(0, 120) || "attachment";
+        out.push({ name, type, bytes });
+      } catch {
+        /* skip this file */
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Saves large files in 600 KB parts under the thread. Returns message metadata. */
+export async function saveInboundFiles(
+  threadRef: DocumentReference,
+  files: InboundFile[]
+): Promise<AttachmentMeta[]> {
+  const meta: AttachmentMeta[] = [];
+  for (const f of files) {
+    const ref = threadRef.collection("files").doc();
+    const parts = Math.max(1, Math.ceil(f.bytes.length / PART_BYTES));
+    for (let i = 0; i < parts; i++) {
+      await ref
+        .collection("parts")
+        .doc(String(i).padStart(3, "0"))
+        .set({ data: f.bytes.subarray(i * PART_BYTES, (i + 1) * PART_BYTES).toString("base64") });
+    }
+    await ref.set({
+      name: f.name,
+      type: f.type,
+      size: f.bytes.length,
+      parts,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    meta.push({ id: ref.id, name: f.name, type: f.type, size: f.bytes.length });
+  }
+  return meta;
+}
+
+/** Strips the quoted earlier conversation from an emailed reply. */
+export function stripQuotedReply(text: string): string {
+  const cut = text.search(/\n?On [^\n]{3,200}(?:\n[^\n]{0,200})?wrote:/);
+  const head = cut > 0 ? text.slice(0, cut) : text;
+  const lines = head.split("\n").filter((l) => !/^\s*>/.test(l));
+  const cleaned = lines.join("\n").trim();
+  return cleaned || text.trim();
+}
+
 /* ───────────── stale-thread reminder ───────────── */
 
 const STALE_AFTER_MS = 4 * 3600 * 1000;
@@ -517,16 +617,24 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
         res.status(403).json({ error: "You cannot open this file." });
         return;
       }
-      const f = fSnap.data() as { name: string; type: string; data: string };
+      const f = fSnap.data() as { name: string; type: string; data?: string; parts?: number };
+      let buf: Buffer;
+      if (f.parts && f.parts > 0) {
+        const partSnap = await ref.collection("files").doc(fileId).collection("parts").orderBy("__name__").get();
+        buf = Buffer.concat(partSnap.docs.map((d) => Buffer.from(String(d.data().data || ""), "base64")));
+      } else {
+        buf = Buffer.from(String(f.data || ""), "base64");
+      }
       const inline = /^image\/(jpeg|png|webp|gif)$/.test(f.type);
-      res.setHeader("Content-Type", f.type);
+      const safeType = inline || ALLOWED_TYPES.has(f.type) ? f.type : "application/octet-stream";
+      res.setHeader("Content-Type", safeType);
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "private, max-age=300");
       res.setHeader(
         "Content-Disposition",
         `${inline ? "inline" : "attachment"}; filename="${f.name.replace(/"/g, "")}"`
       );
-      res.send(Buffer.from(f.data, "base64"));
+      res.send(buf);
     } catch (err) {
       fail(res, err, "Could not open the file.", "mail_file");
     }

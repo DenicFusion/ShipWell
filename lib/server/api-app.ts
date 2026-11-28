@@ -48,8 +48,11 @@ import {
 } from "./firebase-admin.ts";
 import { notifyAdmins, removeAdminPushToken, saveAdminPushToken } from "./admin-push.ts";
 import {
+  downloadInboundAttachments,
   isBlockedSender,
   registerWebmailRoutes,
+  saveInboundFiles,
+  stripQuotedReply,
   saveAttachments,
   validateAttachments,
 } from "./webmail.ts";
@@ -1720,10 +1723,9 @@ export function createApiApp(): express.Express {
         }
       }
 
-      const cleanBody = (rawTextBody || stripHtmlTags(rawHtml) || "(Empty message)").slice(
-        0,
-        4000
-      );
+      const inboundFiles = await downloadInboundAttachments(resendKey, emailIdRaw);
+      const textOnly = rawTextBody ? stripQuotedReply(rawTextBody) : stripHtmlTags(rawHtml);
+      const cleanBody = (textOnly || (inboundFiles.length ? "" : "(Empty message)")).slice(0, 4000);
 
       const tktMatch = subject.match(/\[(TKT-[A-Z0-9]+)\]/i);
       const codeMatch = `${subject} ${cleanBody}`.match(/\b(SW-\d{8}-[A-F0-9]{8})\b/i);
@@ -1789,11 +1791,18 @@ export function createApiApp(): express.Express {
         });
       }
 
+      const inboundMeta = await saveInboundFiles(targetThreadRef, inboundFiles);
+      if (inboundMeta.length && !cleanBody) {
+        await targetThreadRef.update({
+          lastMessagePreview: `Sent ${inboundMeta.length} attachment${inboundMeta.length > 1 ? "s" : ""}`,
+        });
+      }
       await targetThreadRef.collection("messages").add({
         from: "user",
         senderName: fromName,
         senderEmail: fromEmail,
         body: cleanBody,
+        attachments: inboundMeta,
         source: "email",
         ts: now,
         createdAt: FieldValue.serverTimestamp(),
