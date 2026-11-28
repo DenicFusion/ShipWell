@@ -1295,7 +1295,9 @@ export async function adminAddCustomsCharge(params: {
         senderFullName: shipment.sender.name,
         updateType: "action_required",
         headline: `${chargeType} due ($${cleanAmount.toFixed(2)})`,
-        details: cleanNote,
+        details: params.heldAt?.trim()
+          ? `${cleanNote} Your parcel is being held at: ${params.heldAt.trim()}.`
+          : cleanNote,
         hasAccount,
       }),
     }).catch(() => null);

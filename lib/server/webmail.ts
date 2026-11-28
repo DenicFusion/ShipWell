@@ -9,7 +9,7 @@ import {
   sanitizeHeaderText,
 } from "../email/templates.ts";
 import { dispatchTransactionalEmail } from "../email/sender.ts";
-import { removeAdminPushToken, saveAdminPushToken } from "./admin-push.ts";
+import { notifyAdmins, removeAdminPushToken, saveAdminPushToken } from "./admin-push.ts";
 import { getAdminAuth, getAdminDb, verifyFirebaseAdminAuth } from "./firebase-admin.ts";
 import { loadSettingsBundle, resolveEmailSender } from "./settings-store.ts";
 import { ADMIN_EMAIL, normalizeEmail } from "../../types/tracking.ts";
@@ -145,6 +145,62 @@ export async function saveAttachments(
   }
   return { meta, email: atts.map((a) => ({ filename: a.name, content: a.data })) };
 }
+
+/* ───────────── stale-thread reminder ───────────── */
+
+const STALE_AFTER_MS = 4 * 3600 * 1000;
+let lastStaleCheck = 0;
+
+/** Pushes one reminder to the owner for threads waiting too long. Safe to call often. */
+export async function checkStaleThreads(force = false): Promise<number> {
+  const now = Date.now();
+  if (!force && now - lastStaleCheck < 10 * 60 * 1000) return 0;
+  lastStaleCheck = now;
+  const db = getAdminDb();
+  const snap = await db
+    .collection("supportThreads")
+    .where("status", "==", "open")
+    .where("unreadAdmin", "==", true)
+    .limit(100)
+    .get();
+  const stale = snap.docs.filter((d) => {
+    const x = d.data();
+    return (
+      x.spam !== true &&
+      Number(x.lastMessageAt || 0) < now - STALE_AFTER_MS &&
+      Number(x.staleNotifiedAt || 0) < Number(x.lastMessageAt || 0)
+    );
+  });
+  if (stale.length === 0) return 0;
+  const first = stale[0].data();
+  await notifyAdmins({
+    title:
+      stale.length === 1
+        ? "A customer is still waiting for a reply"
+        : `${stale.length} customers are still waiting for a reply`,
+    body:
+      stale.length === 1
+        ? `${first.userName || first.userEmail}: ${first.subject || "Message"}`
+        : "Open ShipWell Mail to reply.",
+    url: "/support",
+    webmailUrl: stale.length === 1 ? `/?thread=${stale[0].id}` : "/",
+    tag: "stale-threads",
+    audience: "owner",
+  });
+  const batch = db.batch();
+  stale.forEach((d) => batch.update(d.ref, { staleNotifiedAt: now }));
+  await batch.commit();
+  return stale.length;
+}
+
+const DEFAULT_CANNED = [
+  { title: "Checking with the hub", body: "Thanks for reaching out. We are checking this with our hub team right now and will update you shortly." },
+  { title: "Need your tracking code", body: "Could you please send us your tracking code (it starts with SW-)? We will look into it straight away." },
+  { title: "Customs payment help", body: "You can pay any customs charge from your ShipWell dashboard under Alerts, using Pay with Bachs. The hold clears automatically once it is paid." },
+  { title: "Resolved, closing", body: "Glad we could sort this out. If you need anything else, just reply to this message." },
+];
+
+const TRACK_RE = /^SW-\d{8}-[A-Z0-9]{8}$/;
 
 /* ───────────── routes ───────────── */
 
@@ -283,8 +339,11 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
           spam: x.spam === true,
           lastMessageAt: Number(x.lastMessageAt || 0),
           preview: String(x.lastMessagePreview || ""),
+          assignedName: String(x.assignedTo?.name || ""),
+          assignedEmail: String(x.assignedTo?.email || ""),
         };
       });
+      void checkStaleThreads().catch(() => undefined);
       res.json({ items });
     } catch (err) {
       fail(res, err, "Could not load messages.", "mail_threads");
@@ -343,6 +402,11 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
         if (body.spam) patch.unreadAdmin = false;
       }
       if (typeof body.unread === "boolean") patch.unreadAdmin = body.unread;
+      if (body.assign === "me") {
+        patch.assignedTo = { email: actor.email, name: actor.name, at: Date.now() };
+      } else if (body.assign === "none") {
+        patch.assignedTo = FieldValue.delete();
+      }
       await ref.update(patch);
       const email = normalizeEmail(String(snap.data()?.userEmail || ""));
       if (body.block === true && email && email !== ADMIN_EMAIL) {
@@ -399,6 +463,7 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
         lastMessageAt: now,
         lastMessagePreview: text.slice(0, 140),
         updatedAt: FieldValue.serverTimestamp(),
+        ...(t.assignedTo ? {} : { assignedTo: { email: actor.email, name: actor.name, at: now } }),
       });
       batch.delete(db.collection("mailDrafts").doc(`reply_${threadId}_${sha(actor.email)}`));
       await batch.commit();
@@ -866,6 +931,174 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
       res.json({ ok: true, sent, failed, count: list.length });
     } catch (err) {
       fail(res, err, "Could not send the broadcast.", "mail_broadcast_send");
+    }
+  });
+
+  /* ── quick replies ── */
+  app.get("/api/mail/canned", async (req, res) => {
+    try {
+      const actor = await needActor(req, res);
+      if (!actor) return;
+      const col = getAdminDb().collection("cannedReplies");
+      let snap = await col.get();
+      if (snap.empty) {
+        const batch = getAdminDb().batch();
+        DEFAULT_CANNED.forEach((c, i) =>
+          batch.set(col.doc(`default_${i}`), { ...c, order: i, createdAt: Date.now() })
+        );
+        await batch.commit();
+        snap = await col.get();
+      }
+      res.json({
+        items: snap.docs
+          .map((d) => ({
+            id: d.id,
+            title: String(d.data().title || ""),
+            body: String(d.data().body || ""),
+            order: Number(d.data().order || 0),
+          }))
+          .sort((a, b) => a.order - b.order),
+      });
+    } catch (err) {
+      fail(res, err, "Could not load quick replies.", "mail_canned");
+    }
+  });
+
+  app.put("/api/mail/canned", async (req, res) => {
+    try {
+      const actor = await needActor(req, res, true);
+      if (!actor) return;
+      const b = (req.body || {}) as Record<string, unknown>;
+      const title = String(b.title || "").trim().slice(0, 60);
+      const body = String(b.body || "").trim().slice(0, 2000);
+      if (!title || !body) throw new Error("Enter a title and a message.");
+      const col = getAdminDb().collection("cannedReplies");
+      const id = String(b.id || "") || col.doc().id;
+      await col.doc(id).set({ title, body, order: Number(b.order) || Date.now(), createdAt: Date.now() }, { merge: true });
+      res.json({ ok: true, id });
+    } catch (err) {
+      fail(res, err, "Could not save the quick reply.", "mail_canned_save");
+    }
+  });
+
+  app.delete("/api/mail/canned/:id", async (req, res) => {
+    try {
+      const actor = await needActor(req, res, true);
+      if (!actor) return;
+      await getAdminDb().collection("cannedReplies").doc(String(req.params.id)).delete();
+      res.json({ ok: true });
+    } catch (err) {
+      fail(res, err, "Could not delete the quick reply.", "mail_canned_delete");
+    }
+  });
+
+  /* ── cron: reminder for unanswered threads ── */
+  app.get("/api/cron/stale-threads", async (req, res) => {
+    try {
+      const secret = process.env.CRON_SECRET || "";
+      if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+        res.status(401).json({ error: "Unauthorized" });
+        return;
+      }
+      const n = await checkStaleThreads(true);
+      res.json({ ok: true, reminded: n });
+    } catch (err) {
+      fail(res, err, "Reminder check failed.", "cron_stale");
+    }
+  });
+
+  /* ── delivery proof (admin writes, sender/receiver/admin read) ── */
+  app.post("/api/admin/delivery-proof", async (req, res) => {
+    try {
+      const a = await verifyFirebaseAdminAuth(req.headers);
+      if (!a || !a.isAdmin) {
+        res.status(403).json({ error: "Admin access required." });
+        return;
+      }
+      const b = (req.body || {}) as Record<string, unknown>;
+      const code = String(b.code || "").trim().toUpperCase();
+      if (!TRACK_RE.test(code)) throw new Error("Valid tracking code is required.");
+      const receivedBy = cleanDisplayName(b.receivedBy);
+      if (receivedBy.length < 2) throw new Error("Enter who received the parcel.");
+      const note = String(b.note || "").trim().slice(0, 300);
+      const photos = validateAttachments(b.photo ? [b.photo] : []);
+      if (photos.length && !photos[0].type.startsWith("image/")) {
+        throw new Error("The delivery photo must be an image.");
+      }
+      const db = getAdminDb();
+      const ref = db.collection("shipments").doc(code);
+      const snap = await ref.get();
+      if (!snap.exists) {
+        res.status(404).json({ error: "Shipment not found." });
+        return;
+      }
+      if (snap.data()?.status !== "Delivered") {
+        throw new Error("Mark the parcel as Delivered first, then add the proof.");
+      }
+      const prev = snap.data()?.deliveryProof;
+      let hasPhoto = Boolean(prev?.hasPhoto);
+      if (photos.length) {
+        await ref.collection("proofFiles").doc("main").set({
+          type: photos[0].type,
+          name: photos[0].name,
+          data: photos[0].data,
+          at: Date.now(),
+        });
+        hasPhoto = true;
+      }
+      await ref.update({
+        deliveryProof: { receivedBy, note, at: Date.now(), hasPhoto },
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      await db.collection("auditLogs").doc().set({
+        actorUid: a.uid,
+        actorEmail: a.email,
+        action: "delivery_proof",
+        code,
+        detail: `Received by ${receivedBy}`,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      fail(res, err, "Could not save the delivery proof.", "delivery_proof");
+    }
+  });
+
+  app.get("/api/shipments/proof-photo", async (req, res) => {
+    try {
+      const a = await verifyFirebaseAdminAuth(req.headers);
+      if (!a) {
+        res.status(401).json({ error: "Please sign in." });
+        return;
+      }
+      const code = String(req.query.code || "").trim().toUpperCase();
+      if (!TRACK_RE.test(code)) {
+        res.status(400).json({ error: "Invalid code." });
+        return;
+      }
+      const ref = getAdminDb().collection("shipments").doc(code);
+      const [sSnap, fSnap] = await Promise.all([ref.get(), ref.collection("proofFiles").doc("main").get()]);
+      if (!sSnap.exists || !fSnap.exists) {
+        res.status(404).json({ error: "No delivery photo." });
+        return;
+      }
+      const s = sSnap.data() as Record<string, unknown>;
+      const mine =
+        a.isAdmin ||
+        (a.email &&
+          (normalizeEmail(String(s.senderEmail || "")) === a.email ||
+            normalizeEmail(String(s.receiverEmail || "")) === a.email));
+      if (!mine) {
+        res.status(403).json({ error: "You cannot view this photo." });
+        return;
+      }
+      const f = fSnap.data() as { type: string; data: string };
+      res.setHeader("Content-Type", f.type);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.send(Buffer.from(f.data, "base64"));
+    } catch (err) {
+      fail(res, err, "Could not open the photo.", "proof_photo");
     }
   });
 }

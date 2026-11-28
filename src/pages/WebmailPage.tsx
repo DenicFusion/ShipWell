@@ -23,7 +23,10 @@ import {
   Send,
   ShieldAlert,
   Star,
+  UserCheck,
   Users,
+  X,
+  Zap,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { auth } from "@/lib/firebase";
@@ -51,6 +54,8 @@ interface ThreadRow {
   status: "open" | "closed";
   source: "web" | "email";
   unread: boolean;
+  assignedName: string;
+  assignedEmail: string;
   spam: boolean;
   lastMessageAt: number;
   preview: string;
@@ -308,6 +313,96 @@ function JoinScreen({ token, onDone }: { token: string; onDone: () => void }) {
           </>
         )}
       </form>
+    </div>
+  );
+}
+
+/* ───────── quick replies ───────── */
+
+interface Canned {
+  id: string;
+  title: string;
+  body: string;
+}
+
+function QuickReplies({ owner, onPick }: { owner: boolean; onPick: (text: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<Canned[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+
+  const load = useCallback(() => {
+    api<{ items: Canned[] }>("/api/mail/canned")
+      .then((d) => setItems(d.items))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (open && items.length === 0) load();
+  }, [open, items.length, load]);
+
+  const add = async () => {
+    try {
+      await api("/api/mail/canned", "PUT", { title, body });
+      setTitle("");
+      setBody("");
+      setAdding(false);
+      load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save.");
+    }
+  };
+
+  return (
+    <div className="wm-qr">
+      <button type="button" className="wm-icon wm-bare" onClick={() => setOpen((v) => !v)} aria-label="Quick replies" title="Quick replies">
+        <Zap className="w-4 h-4" />
+      </button>
+      {open && (
+        <div className="wm-qrpop">
+          <div className="wm-qrhead">
+            <b>Quick replies</b>
+            <button type="button" className="wm-bare-x" onClick={() => setOpen(false)} aria-label="Close">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {items.map((c) => (
+            <div key={c.id} className="wm-qrrow">
+              <button
+                type="button"
+                className="wm-qrpick"
+                onClick={() => {
+                  onPick(c.body);
+                  setOpen(false);
+                }}
+              >
+                <b>{c.title}</b>
+                <span>{c.body}</span>
+              </button>
+              {owner && (
+                <button
+                  type="button"
+                  className="wm-bare-x"
+                  aria-label="Delete"
+                  onClick={() => api(`/api/mail/canned/${encodeURIComponent(c.id)}`, "DELETE").then(load).catch((e) => toast.error(e.message))}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          ))}
+          {owner &&
+            (adding ? (
+              <div className="wm-qradd">
+                <input className="wm-input" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} />
+                <textarea className="wm-input" rows={3} placeholder="Message" value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} />
+                <button type="button" className="wm-btn wm-sm" onClick={add}>Save</button>
+              </div>
+            ) : (
+              <button type="button" className="wm-btn wm-btn-ghost wm-sm" onClick={() => setAdding(true)}>+ New quick reply</button>
+            ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -951,6 +1046,7 @@ export default function WebmailPage() {
         </div>
         <div className="wm-l2">{t.subject}</div>
         <div className="wm-l3">
+          {t.assignedName && <em className="wm-assigned">{t.assignedName} · </em>}
           {t.preview}
           {t.status === "closed" && <em> · Closed</em>}
         </div>
@@ -1126,6 +1222,21 @@ export default function WebmailPage() {
                   </button>
                   <button
                     className="wm-icon"
+                    onClick={() =>
+                      setState(
+                        openThread.id,
+                        { assign: openThread.assignedEmail === me.email ? "none" : "me" },
+                        openThread.assignedEmail === me.email ? "Released" : "You are handling this"
+                      )
+                    }
+                    aria-label="Take or release"
+                    title={openThread.assignedEmail === me.email ? "Release this conversation" : "I'll handle this"}
+                    style={openThread.assignedEmail === me.email ? { color: "var(--em)", borderColor: "rgba(16,185,129,.5)" } : undefined}
+                  >
+                    <UserCheck className="w-4 h-4" />
+                  </button>
+                  <button
+                    className="wm-icon"
                     onClick={() => setState(openThread.id, { status: openThread.status === "closed" ? "open" : "closed" })}
                     aria-label={openThread.status === "closed" ? "Reopen" : "Close"}
                     title={openThread.status === "closed" ? "Reopen" : "Mark as done"}
@@ -1178,6 +1289,11 @@ export default function WebmailPage() {
                   </div>
                   <div className="wm-line wm-date">
                     <time>{fmtFull(openThread.lastMessageAt)}</time>
+                    {openThread.assignedName && (
+                      <span className="wm-handled">
+                        Handled by {openThread.assignedEmail === me.email ? "you" : openThread.assignedName}
+                      </span>
+                    )}
                     <span className="wm-muted">{openThread.ticketCode}{openThread.code ? ` · ${openThread.code}` : ""}</span>
                     <button className={`wm-star ${stars.has(openThread.id) ? "on" : ""}`} onClick={() => toggleStar(openThread.id)} aria-label="Star">
                       <Star className="w-4 h-4" />
@@ -1220,6 +1336,7 @@ export default function WebmailPage() {
                     />
                     <div className="wm-boxbar">
                       <AttachPicker compact files={files} onChange={setFiles} disabled={sending} />
+                      <QuickReplies owner={owner} onPick={(t) => setReply((r) => (r.trim() ? `${r}\n${t}` : t))} />
                       <small className="wm-muted wm-draftnote">{draftNote}</small>
                       <button
                         className="wm-sendi"
@@ -1353,6 +1470,18 @@ textarea.wm-input { resize: vertical; }
 .wm-box textarea { width: 100%; min-width: 0; resize: none; background: none; border: 0; outline: 0; color: var(--text); padding: 6px 4px; font: inherit; font-size: 14px; max-height: 96px; }
 .wm-boxbar { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wm-boxbar > div:first-child { flex: 1; min-width: 0; }
+.wm-qr { position: relative; flex-shrink: 0; }
+.wm-bare { border: 0 !important; background: transparent !important; width: 30px; height: 30px; }
+.wm-bare-x { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px; display: inline-flex; }
+.wm-qrpop { position: absolute; bottom: 40px; left: -40px; width: min(340px, calc(100vw - 32px)); max-height: 50vh; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 10px; display: grid; gap: 6px; z-index: 5; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+.wm-qrhead { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.wm-qrrow { display: flex; align-items: flex-start; gap: 4px; }
+.wm-qrpick { flex: 1; min-width: 0; text-align: left; background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; color: var(--text); cursor: pointer; display: grid; gap: 2px; }
+.wm-qrpick b { font-size: 13px; }
+.wm-qrpick span { font-size: 12px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wm-qradd { display: grid; gap: 6px; }
+.wm-handled { background: rgba(16,185,129,.12); color: var(--em); border-radius: 999px; padding: 2px 10px; font-size: 11.5px; font-weight: 700; }
+.wm-assigned { color: var(--em); font-style: normal; }
 .wm-draftnote { flex-shrink: 0; font-size: 11px; }
 .wm-sendi { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--em); color: #04120C; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
 .wm-sendi:disabled { opacity: .45; cursor: default; }

@@ -96,6 +96,11 @@ export function DashboardAlerts({
               </>
             )}
           </p>
+          {alert.heldAt && !done && (
+            <p style={{ fontSize: 12.5 }}>
+              Parcel held at: <b style={{ display: "inline" }}>{alert.heldAt}</b>
+            </p>
+          )}
           <small>
             <Link to={`/dashboard/track/${shipment.code}`}>
               {shipment.code}
