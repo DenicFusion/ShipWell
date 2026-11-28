@@ -638,6 +638,7 @@ export function buildSupportReplyEmail(params: {
   replyBody: string;
   trackingCode?: string | null;
   threadId: string;
+  isNew?: boolean;
 }): EmailPayload {
   const baseUrl = getBaseUrl(params.baseUrl);
   const first = sanitizeHeaderText(firstName(params.recipientName));
@@ -652,7 +653,7 @@ export function buildSupportReplyEmail(params: {
 
   return {
     subject: sanitizeHeaderText(
-      `Re: ${params.subject} [${params.ticketCode}]${codeNote}`
+      `${params.isNew ? "" : "Re: "}${params.subject} [${params.ticketCode}]${codeNote}`
     ),
     preheader: params.replyBody.slice(0, 90),
     html: renderEmailShell({
