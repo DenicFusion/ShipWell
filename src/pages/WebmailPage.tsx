@@ -15,6 +15,7 @@ import {
   Loader2,
   LogOut,
   Mail,
+  Pencil,
   MailOpen,
   Megaphone,
   RefreshCw,
@@ -34,6 +35,7 @@ import { useShipWell } from "@/components/providers/ShipWellProvider";
 import { ShipwellLogo } from "@/components/ShipwellLogo";
 import { AdminAppControls } from "@/components/admin/AdminAppControls";
 import { AttachPicker, AttachmentList } from "@/components/AttachmentView";
+import { Linkify } from "@/components/Linkify";
 import { toPayload, type AttachmentMeta, type OutgoingAttachment } from "@/lib/attachments";
 
 type Folder = "inbox" | "starred" | "sent" | "drafts" | "spam" | "broadcast" | "team";
@@ -407,6 +409,91 @@ function QuickReplies({ owner, onPick }: { owner: boolean; onPick: (text: string
   );
 }
 
+/* ───────── compose ───────── */
+
+function ComposeSheet({
+  fromLine,
+  suggestions,
+  onClose,
+  onSent,
+}: {
+  fromLine: string;
+  suggestions: string[];
+  onClose: () => void;
+  onSent: (threadId: string) => void;
+}) {
+  const [to, setTo] = useState("");
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [files, setFiles] = useState<OutgoingAttachment[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api<{ threadId: string }>("/api/mail/compose", "POST", {
+        to,
+        subject,
+        message,
+        attachments: toPayload(files),
+      });
+      toast.success(`Sent to ${to}`);
+      onSent(r.threadId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send the message.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="wm-sheet" role="dialog" aria-label="New message">
+      <form className="wm-sheetin" onSubmit={send}>
+        <div className="wm-sheethead">
+          <button type="button" className="wm-icon" onClick={onClose} aria-label="Close">
+            <X className="w-4 h-4" />
+          </button>
+          <b>New message</b>
+          <button className="wm-sendi" disabled={busy || !to.trim() || !subject.trim() || (!message.trim() && files.length === 0)} aria-label="Send">
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+          </button>
+        </div>
+        <div className="wm-cline">
+          <span className="wm-k">From</span>
+          <span className="wm-cfrom">{fromLine}</span>
+        </div>
+        <div className="wm-cline">
+          <span className="wm-k">To</span>
+          <input
+            className="wm-cinput"
+            type="email"
+            inputMode="email"
+            list="wm-recipients"
+            placeholder="name@example.com"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            autoFocus
+            required
+          />
+          <datalist id="wm-recipients">
+            {suggestions.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+        </div>
+        <div className="wm-cline">
+          <input className="wm-cinput" placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={150} required />
+        </div>
+        <textarea className="wm-cbody" placeholder="Write your message" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={5000} />
+        <div className="wm-cfoot">
+          <AttachPicker files={files} onChange={setFiles} disabled={busy} />
+        </div>
+      </form>
+    </div>
+  );
+}
+
 /* ───────── broadcast ───────── */
 
 function BroadcastPanel({
@@ -705,6 +792,7 @@ export default function WebmailPage() {
   const [bcDraft, setBcDraft] = useState<Draft | null>(null);
   const [bcKey, setBcKey] = useState(0);
   const [nameEdit, setNameEdit] = useState(false);
+  const [composing, setComposing] = useState(false);
   const [nameVal, setNameVal] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
@@ -1104,6 +1192,21 @@ export default function WebmailPage() {
         ))}
       </nav>
 
+      {composing && (
+        <ComposeSheet
+          fromLine={fromLine}
+          suggestions={[...new Set(threads.map((t) => t.userEmail))].slice(0, 100)}
+          onClose={() => setComposing(false)}
+          onSent={(id) => {
+            setComposing(false);
+            loadThreads().then(() => {
+              setFolder("inbox");
+              setOpenId(id);
+            });
+          }}
+        />
+      )}
+
       {folder === "broadcast" && owner && (
         <BroadcastPanel key={bcKey} drafts={drafts} refreshDrafts={loadDrafts} initial={bcDraft} />
       )}
@@ -1111,6 +1214,10 @@ export default function WebmailPage() {
 
       {!isPanel && (
         <section className="wm-list">
+          <button className="wm-fab" onClick={() => setComposing(true)} aria-label="Compose" title="Compose">
+            <Pencil className="w-5 h-5" />
+            <span>Compose</span>
+          </button>
           <div className="wm-listhead">
             <b>{listTitle[folder]}</b>
             <button
@@ -1315,7 +1422,11 @@ export default function WebmailPage() {
                       </b>
                       <time>{fmtFull(m.ts)}</time>
                     </div>
-                    {m.body && <div className="wm-mb">{m.body}</div>}
+                    {m.body && (
+                      <div className="wm-mb">
+                        <Linkify text={m.body} />
+                      </div>
+                    )}
                     <AttachmentList threadId={openThread.id} items={m.attachments} />
                   </div>
                 ))}
@@ -1482,6 +1593,18 @@ textarea.wm-input { resize: vertical; }
 .wm-qradd { display: grid; gap: 6px; }
 .wm-handled { background: rgba(16,185,129,.12); color: var(--em); border-radius: 999px; padding: 2px 10px; font-size: 11.5px; font-weight: 700; }
 .wm-assigned { color: var(--em); font-style: normal; }
+.wm-fab { position: fixed; right: 18px; bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 6; display: inline-flex; align-items: center; gap: 8px; height: 54px; padding: 0 20px; border-radius: 18px; border: 0; background: var(--em); color: #04120C; font-weight: 800; font-size: 15px; cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.wm.reading .wm-fab, .wm.panelmode .wm-fab { display: none; }
+@media (max-width: 900px) { .wm-fab span { display: none; } .wm-fab { width: 56px; padding: 0; justify-content: center; border-radius: 18px; } }
+@media (min-width: 901px) { .wm-fab { right: auto; left: 20px; } }
+.wm-sheet { position: fixed; inset: 0; z-index: 30; background: var(--bg); display: flex; justify-content: center; }
+.wm-sheetin { width: 100%; max-width: 760px; display: flex; flex-direction: column; min-height: 0; background: var(--bg); padding-top: env(safe-area-inset-top); }
+.wm-sheethead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.wm-cline { display: flex; align-items: center; gap: 10px; padding: 4px 14px; border-bottom: 1px solid var(--border2); min-height: 48px; min-width: 0; }
+.wm-cfrom { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.wm-cinput { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 15px; padding: 10px 0; }
+.wm-cbody { flex: 1; min-height: 0; background: none; border: 0; outline: 0; resize: none; color: var(--text); font: inherit; font-size: 15px; padding: 14px; line-height: 1.55; }
+.wm-cfoot { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
 .wm-draftnote { flex-shrink: 0; font-size: 11px; }
 .wm-sendi { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--em); color: #04120C; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
 .wm-sendi:disabled { opacity: .45; cursor: default; }

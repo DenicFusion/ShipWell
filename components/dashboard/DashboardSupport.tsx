@@ -25,6 +25,7 @@ import {
 import toast from "react-hot-toast";
 import { db } from "@/lib/firebase";
 import { AttachPicker, AttachmentList } from "@/components/AttachmentView";
+import { Linkify } from "@/components/Linkify";
 import { toPayload, type OutgoingAttachment } from "@/lib/attachments";
 import { formatDateTime } from "@/lib/quote-engine";
 import {
@@ -520,7 +521,11 @@ export function DashboardSupport({
                     key={m.id}
                     className={`sp-b ${m.from === "user" ? "me" : "them"}`}
                   >
-                    {m.body && <div className="sp-bt">{m.body}</div>}
+                    {m.body && (
+                      <div className="sp-bt">
+                        <Linkify text={m.body} />
+                      </div>
+                    )}
                     <AttachmentList threadId={activeThread.id} items={m.attachments} />
                     <small>
                       {m.from === "user"

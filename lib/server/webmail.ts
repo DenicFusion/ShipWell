@@ -583,13 +583,92 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
         category: "support",
         code: t.code || null,
         createdBy: actor.uid,
-        fromOverride: `${actor.name} from ShipWell <${addr}>`,
+        fromOverride: `${actor.name === "ShipWell Support" ? actor.name : `${actor.name} from ShipWell`} <${addr}>`,
         replyToOverride: addr,
         attachments: saved.email,
       });
       res.json({ ok: true, emailStatus: result.status });
     } catch (err) {
       fail(res, err, "Could not send the reply.", "mail_reply");
+    }
+  });
+
+  /* ── compose a brand-new message to anyone ── */
+  app.post("/api/mail/compose", async (req, res) => {
+    try {
+      const actor = await needActor(req, res);
+      if (!actor) return;
+      const b = (req.body || {}) as Record<string, unknown>;
+      const to = normalizeEmail(String(b.to || ""));
+      const subject = sanitizeHeaderText(String(b.subject || "")).slice(0, 150);
+      const message = String(b.message || "").trim().slice(0, 5000);
+      const atts = validateAttachments(b.attachments);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new Error("Enter a valid email address.");
+      if (subject.length < 2) throw new Error("Enter a subject.");
+      if (!message && atts.length === 0) throw new Error("Write a message or attach a file.");
+
+      const db = getAdminDb();
+      const ticketCode = `TKT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+      const threadRef = db.collection("supportThreads").doc();
+      const toName = cleanDisplayName(String(b.toName || "")) || cleanDisplayName(to.split("@")[0]);
+      const now = Date.now();
+      const text = message || `Sent ${atts.length} attachment${atts.length > 1 ? "s" : ""}`;
+      await threadRef.set({
+        ticketCode,
+        uid: null,
+        userName: toName,
+        userEmail: to,
+        subject,
+        code: null,
+        status: "open",
+        source: "web",
+        outbound: true,
+        spam: false,
+        unreadAdmin: false,
+        unreadUser: true,
+        assignedTo: { email: actor.email, name: actor.name, at: now },
+        lastMessageAt: now,
+        lastMessagePreview: text.slice(0, 140),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      const saved = await saveAttachments(threadRef, atts);
+      await threadRef.collection("messages").add({
+        from: "admin",
+        senderName: actor.name,
+        senderEmail: actor.email,
+        body: message,
+        attachments: saved.meta,
+        source: "web",
+        ts: now,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      const addr = await supportAddress();
+      const result = await dispatchTransactionalEmail(
+        to,
+        buildSupportReplyEmail({
+          baseUrl: getOrigin(req),
+          ticketCode,
+          recipientName: toName,
+          subject,
+          replyBody: text,
+          trackingCode: null,
+          threadId: threadRef.id,
+          isNew: true,
+        }),
+        {
+          template: "support_compose",
+          category: "support",
+          createdBy: actor.uid,
+          fromOverride: `${actor.name === "ShipWell Support" ? actor.name : `${actor.name} from ShipWell`} <${addr}>`,
+          replyToOverride: addr,
+          attachments: saved.email,
+        }
+      );
+      res.json({ ok: true, threadId: threadRef.id, emailStatus: result.status });
+    } catch (err) {
+      fail(res, err, "Could not send the message.", "mail_compose");
     }
   });
 
