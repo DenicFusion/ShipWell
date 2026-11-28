@@ -11,6 +11,7 @@ import {
   buildSecurityEmailChangedEmail,
   buildSenderBookingEmail,
   buildShipmentUpdateEmail,
+  buildSupportAckEmail,
   buildSupportInboundAdminEmail,
   buildSupportReplyEmail,
   buildUnmonitoredReplyNoticeEmail,
@@ -261,6 +262,27 @@ function extractRecipientList(rawTo: unknown): string[] {
     if (addr.includes("@")) out.push(addr);
   }
   return out;
+}
+
+async function sendSupportAck(
+  req: express.Request,
+  p: { to: string; name: string; ticketCode: string; subject: string; threadId: string; code?: string | null }
+): Promise<void> {
+  try {
+    await dispatchTransactionalEmail(
+      p.to,
+      buildSupportAckEmail({
+        baseUrl: getOrigin(req),
+        ticketCode: p.ticketCode,
+        recipientName: p.name,
+        subject: p.subject,
+        threadId: p.threadId,
+      }),
+      { template: "support_ack", category: "support", code: p.code || null, createdBy: "auto_ack" }
+    );
+  } catch {
+    /* the confirmation is a courtesy; never fail the request */
+  }
 }
 
 export function createApiApp(): express.Express {
@@ -1302,6 +1324,15 @@ export function createApiApp(): express.Express {
         }
       );
 
+      void sendSupportAck(req, {
+        to: email,
+        name,
+        ticketCode,
+        subject,
+        threadId: threadRef.id,
+        code,
+      });
+
       void notifyAdmins({
         title: `New message from ${name}`,
         body: subject || message.slice(0, 120),
@@ -1727,6 +1758,7 @@ export function createApiApp(): express.Express {
 
       const now = Date.now();
       const inboundBlocked = await isBlockedSender(fromEmail);
+      const createdNewThread = !targetThreadRef;
       if (!targetThreadRef) {
         targetThreadRef = db.collection("supportThreads").doc();
         await targetThreadRef.set({
@@ -1779,6 +1811,17 @@ export function createApiApp(): express.Express {
       if (inboundBlocked) {
         res.json({ ok: true, spam: true });
         return;
+      }
+
+      if (createdNewThread && !/(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce|notification)/i.test(fromEmail)) {
+        void sendSupportAck(req, {
+          to: fromEmail,
+          name: fromName || fromEmail,
+          ticketCode,
+          subject: subject.replace(/\[TKT-[A-Z0-9]+\]/gi, "").trim() || "Email enquiry",
+          threadId: targetThreadRef.id,
+          code: matchedCode,
+        });
       }
 
       void notifyAdmins({
