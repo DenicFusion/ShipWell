@@ -246,6 +246,20 @@ export function stripQuotedReply(text: string): string {
   return cleaned || text.trim();
 }
 
+/** Remembers which message an outgoing email belongs to, so an "opened" event can mark it. */
+async function trackOpens(
+  providerId: string | undefined,
+  threadId: string,
+  msgRef: DocumentReference
+): Promise<void> {
+  if (!providerId || providerId.startsWith("preview_")) return;
+  try {
+    await getAdminDb().collection("mailOpens").doc(providerId).set({ threadId, messageId: msgRef.id, at: Date.now() });
+  } catch {
+    /* tracking is best effort */
+  }
+}
+
 /* ───────────── stale-thread reminder ───────────── */
 
 const STALE_AFTER_MS = 4 * 3600 * 1000;
@@ -476,6 +490,7 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
             ts: Number(m.ts || 0),
             source: m.source === "email" ? "email" : "web",
             attachments: Array.isArray(m.attachments) ? m.attachments : [],
+            openedAt: Number(m.openedAt || 0),
           };
         }),
       });
@@ -546,7 +561,8 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
       const now = Date.now();
       const text = message || `Sent ${atts.length} attachment${atts.length > 1 ? "s" : ""}`;
       const batch = db.batch();
-      batch.set(ref.collection("messages").doc(), {
+      const replyMsgRef = ref.collection("messages").doc();
+      batch.set(replyMsgRef, {
         from: "admin",
         senderName: actor.name,
         senderEmail: actor.email,
@@ -587,6 +603,7 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
         replyToOverride: addr,
         attachments: saved.email,
       });
+      await trackOpens(result.providerId, threadId, replyMsgRef);
       res.json({ ok: true, emailStatus: result.status });
     } catch (err) {
       fail(res, err, "Could not send the reply.", "mail_reply");
@@ -633,7 +650,8 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
         updatedAt: FieldValue.serverTimestamp(),
       });
       const saved = await saveAttachments(threadRef, atts);
-      await threadRef.collection("messages").add({
+      const composeMsgRef = threadRef.collection("messages").doc();
+      await composeMsgRef.set({
         from: "admin",
         senderName: actor.name,
         senderEmail: actor.email,
@@ -666,6 +684,7 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
           attachments: saved.email,
         }
       );
+      await trackOpens(result.providerId, threadRef.id, composeMsgRef);
       res.json({ ok: true, threadId: threadRef.id, emailStatus: result.status });
     } catch (err) {
       fail(res, err, "Could not send the message.", "mail_compose");

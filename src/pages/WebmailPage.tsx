@@ -71,6 +71,7 @@ interface Msg {
   ts: number;
   source: string;
   attachments: AttachmentMeta[];
+  openedAt?: number;
 }
 interface SentMail {
   id: string;
@@ -82,6 +83,7 @@ interface SentMail {
   status: string;
   ts: number;
   html: string;
+  openedAt?: number;
 }
 interface Draft {
   id: string;
@@ -1247,6 +1249,7 @@ export default function WebmailPage() {
                     {m.template}
                     {m.code ? ` · ${m.code}` : ""}
                     {m.status === "failed" || m.status === "bounced" ? ` · ${m.status}` : ""}
+                    {m.openedAt ? " · Opened" : ""}
                   </div>
                 </div>
                 <button
@@ -1428,6 +1431,9 @@ export default function WebmailPage() {
                       </div>
                     )}
                     <AttachmentList threadId={openThread.id} items={m.attachments} />
+                    {m.from === "admin" && m.openedAt ? (
+                      <div className="wm-opened">✓ Opened {fmtFull(m.openedAt)}</div>
+                    ) : null}
                   </div>
                 ))}
                 <div ref={endRef} />
@@ -1484,7 +1490,10 @@ export default function WebmailPage() {
                   </div>
                   <div className="wm-line wm-date">
                     <time>{fmtFull(openMail.ts)}</time>
-                    <span className="wm-muted">{openMail.status}</span>
+                    <span className="wm-muted">
+                      {openMail.status}
+                      {openMail.openedAt ? ` · Opened ${fmtFull(openMail.openedAt)}` : ""}
+                    </span>
                     <button className={`wm-star ${stars.has(openMail.id) ? "on" : ""}`} onClick={() => toggleStar(openMail.id)} aria-label="Star">
                       <Star className="w-4 h-4" />
                     </button>
@@ -1605,6 +1614,7 @@ textarea.wm-input { resize: vertical; }
 .wm-cinput { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 15px; padding: 10px 0; }
 .wm-cbody { flex: 1; min-height: 0; background: none; border: 0; outline: 0; resize: none; color: var(--text); font: inherit; font-size: 15px; padding: 14px; line-height: 1.55; }
 .wm-cfoot { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
+.wm-opened { margin-top: 8px; font-size: 11.5px; color: var(--em); }
 .wm-draftnote { flex-shrink: 0; font-size: 11px; }
 .wm-sendi { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--em); color: #04120C; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
 .wm-sendi:disabled { opacity: .45; cursor: default; }
