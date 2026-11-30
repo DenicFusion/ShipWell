@@ -1171,6 +1171,7 @@ export function createApiApp(): express.Express {
           status: String(x.status || ""),
           ts: x.createdAt?.toMillis ? x.createdAt.toMillis() : 0,
           html: String(x.htmlPreview || ""),
+          openedAt: Number(x.openedAt || 0),
         };
       });
       res.json({ items });
@@ -1889,6 +1890,30 @@ export function createApiApp(): express.Express {
           : eventType === "email.bounced" || eventType === "email.delivery_delayed"
             ? "bounced"
             : null;
+
+      if (eventType === "email.opened") {
+        const now = Date.now();
+        const logs = await db.collection("emailLogs").where("providerId", "==", emailId).limit(3).get();
+        await Promise.all(
+          logs.docs.map((d) =>
+            d.ref.update({
+              openedAt: Number(d.data().openedAt || 0) || now,
+              openCount: FieldValue.increment(1),
+            })
+          )
+        );
+        const link = await db.collection("mailOpens").doc(emailId).get();
+        if (link.exists) {
+          const l = link.data() as { threadId: string; messageId: string };
+          const mref = db.collection("supportThreads").doc(l.threadId).collection("messages").doc(l.messageId);
+          const m = await mref.get();
+          if (m.exists) {
+            await mref.update({ openedAt: Number(m.data()?.openedAt || 0) || now });
+          }
+        }
+        res.status(200).json({ ok: true });
+        return;
+      }
 
       if (nextStatus) {
         const snap = await db
