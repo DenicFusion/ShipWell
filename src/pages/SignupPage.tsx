@@ -1,3 +1,4 @@
+import { PasswordInput } from "@/components/PasswordInput";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -172,10 +173,9 @@ function SignupForm() {
             <label className="lbl" htmlFor="su-pw">
               Password
             </label>
-            <input
+            <PasswordInput
               id="su-pw"
               className="field"
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 8 characters"

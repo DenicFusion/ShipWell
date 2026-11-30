@@ -7,6 +7,7 @@ import {
   signInWithPopup,
 } from "firebase/auth";
 import { Loader2, Lock } from "lucide-react";
+import { PasswordInput } from "@/components/PasswordInput";
 import { auth } from "@/lib/firebase";
 import { syncUserProfileDoc } from "@/lib/firestore-shipments";
 import { apiFetch } from "@/lib/api-client";
@@ -152,10 +153,9 @@ function LoginForm() {
             <label className="lbl" htmlFor="login-pw">
               Password
             </label>
-            <input
+            <PasswordInput
               id="login-pw"
               className="field"
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Your password"

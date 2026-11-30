@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   collection,
@@ -180,6 +180,41 @@ export function TrackingView({ initialCode = "" }: { initialCode?: string }) {
       cancelled = true;
     };
   }, [inviteToken, normalizedInitial]);
+
+  // Arriving from an invite email while signed out: open the right form straight away.
+  const autoOpenedFor = useRef("");
+  useEffect(() => {
+    if (!authReady || user || !inviteToken || !normalizedInitial) return;
+    if (!inviteInfo?.valid || !inviteInfo.receiverEmail) return;
+    if (autoOpenedFor.current === inviteToken) return;
+    autoOpenedFor.current = inviteToken;
+    (async () => {
+      let exists = false;
+      try {
+        exists = await checkAccountExists(inviteInfo.receiverEmail as string);
+      } catch {
+        exists = false;
+      }
+      openAuth(
+        exists
+          ? {
+              mode: "login",
+              prefillEmail: inviteInfo.receiverEmail,
+              lockEmail: true,
+              trackingCode: normalizedInitial,
+              prompt: `Welcome back — sign in to see ${normalizedInitial}.`,
+            }
+          : {
+              mode: "signup",
+              prefillEmail: inviteInfo.receiverEmail,
+              prefillName: inviteInfo.receiverFirstName,
+              lockEmail: true,
+              trackingCode: normalizedInitial,
+              prompt: `Welcome, ${inviteInfo.receiverFirstName || "there"} — create your account to see ${normalizedInitial}.`,
+            }
+      );
+    })();
+  }, [authReady, user, inviteToken, normalizedInitial, inviteInfo, openAuth]);
 
   const loadTrackingData = useCallback(async () => {
     if (!normalizedInitial || !isValidTrackingCode(normalizedInitial)) {
