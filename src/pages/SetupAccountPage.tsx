@@ -7,7 +7,7 @@ import { PasswordInput } from "@/components/PasswordInput";
 import { Navbar } from "@/components/Navbar";
 import { auth } from "@/lib/firebase";
 import { apiFetch } from "@/lib/api-client";
-import { handleNetworkAuthError } from "@/lib/auth-proxy";
+import { handleNetworkAuthError, retryNetwork } from "@/lib/auth-proxy";
 
 export default function SetupAccountPage() {
   const navigate = useNavigate();
@@ -47,7 +47,7 @@ export default function SetupAccountPage() {
         body: JSON.stringify({ token, password }),
         step: "account_setup_post",
       });
-      await signInWithEmailAndPassword(auth, email, password);
+      await retryNetwork(() => signInWithEmailAndPassword(auth, email, password));
       toast.success("Your account is ready");
       navigate("/dashboard", { replace: true });
     } catch (err) {

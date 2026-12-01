@@ -12,7 +12,7 @@ import {
 } from "firebase/auth";
 import { Mail, Lock, X, Loader2 } from "lucide-react";
 import { PasswordInput } from "@/components/PasswordInput";
-import { handleNetworkAuthError } from "@/lib/auth-proxy";
+import { handleNetworkAuthError, retryNetwork } from "@/lib/auth-proxy";
 import { auth } from "@/lib/firebase";
 import { syncUserProfileDoc } from "@/lib/firestore-shipments";
 import { apiFetch } from "@/lib/api-client";
@@ -206,7 +206,7 @@ export function AuthModal({
     }
     setBusy(true);
     try {
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      const cred = await retryNetwork(() => signInWithEmailAndPassword(auth, cleanEmail, password));
       await syncUserProfileDoc({
         uid: cred.user.uid,
         name: cred.user.displayName || "ShipWell Customer",

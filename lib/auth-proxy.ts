@@ -68,3 +68,17 @@ export function handleNetworkAuthError(err: unknown): string | null {
   }
   return "We could not reach the sign-in service. Please check your connection and try again. If you are in mainland China, a VPN may help.";
 }
+
+/** Retries a sign-in call a few times when the connection drops (common on unstable networks). */
+export async function retryNetwork<T>(fn: () => Promise<T>): Promise<T> {
+  const waits = [1200, 2500, 4000];
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const code = (err as { code?: string })?.code || "";
+      if (code !== "auth/network-request-failed" || i >= waits.length) throw err;
+      await new Promise((r) => setTimeout(r, waits[i]));
+    }
+  }
+}
