@@ -16,6 +16,16 @@ const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex").s
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TTL = 7 * 24 * 3600 * 1000;
 
+/** Marks "this email has an account" so parcel pages stop saying "waiting to sign up". */
+async function markAccount(email: string) {
+  try {
+    const h = crypto.createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+    await getAdminDb().collection("accountStatus").doc(h).set({ exists: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  } catch {
+    /* best effort */
+  }
+}
+
 const publicBase = (origin: string) => origin.replace(/^https?:\/\/(admin|webmail)\./, "https://");
 
 /** Makes a one-time setup link for a user and emails it. Returns the link and whether the email went out. */
@@ -233,6 +243,10 @@ export function registerAccountSetupRoutes(app: express.Express, deps: Deps) {
         return;
       }
       const snap = await getAdminDb().collection("accountSetups").get();
+      snap.docs.forEach((d) => {
+        const x = d.data();
+        if (x.status === "done" && x.email) void markAccount(String(x.email));
+      });
       const items = snap.docs
         .map((d) => {
           const x = d.data() as Record<string, unknown>;
@@ -299,6 +313,7 @@ export function registerAccountSetupRoutes(app: express.Express, deps: Deps) {
       }
       await getAdminAuth().updateUser(t.uid, { password, emailVerified: true });
       await t.ref.delete();
+      await markAccount(t.email);
       await getAdminDb()
         .collection("accountSetups")
         .doc(t.uid)

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Bell, BellOff, Download } from "lucide-react";
+import { Bell, BellOff, Download, Monitor, Smartphone } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   disableAdminPush,
@@ -18,12 +18,37 @@ type InstallEvent = Event & {
   userChoice: Promise<{ outcome: string }>;
 };
 
+const DESK_KEY = "sw_desktop_site";
+const MOBILE_VP = "width=device-width, initial-scale=1.0, viewport-fit=cover";
+const DESKTOP_VP = "width=1280";
+
+function applyViewport(desktop: boolean) {
+  let m = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!m) {
+    m = document.createElement("meta");
+    m.name = "viewport";
+    document.head.appendChild(m);
+  }
+  m.content = desktop ? DESKTOP_VP : MOBILE_VP;
+}
+
 /** Install-app and notification controls. Renders on admin and webmail hosts. */
 export function AdminAppControls() {
   const [state, setState] = useState<PushState>("unsupported");
   const [busy, setBusy] = useState(false);
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
   const [installed, setInstalled] = useState(isStandalone());
+  const [desktop, setDesktop] = useState(() => {
+    try {
+      return localStorage.getItem(DESK_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    if (!isPushHost()) return;
+    applyViewport(desktop);
+  }, [desktop]);
 
   const refresh = useCallback(() => {
     getPushState().then(setState);
@@ -93,6 +118,23 @@ export function AdminAppControls() {
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <button
+        type="button"
+        style={btn}
+        aria-label={desktop ? "Switch to mobile site" : "Switch to desktop site"}
+        onClick={() => {
+          const next = !desktop;
+          try {
+            localStorage.setItem(DESK_KEY, next ? "1" : "0");
+          } catch {
+            /* ignore */
+          }
+          setDesktop(next);
+        }}
+      >
+        {desktop ? <Smartphone className="w-4 h-4" /> : <Monitor className="w-4 h-4" />}
+        {desktop ? "Mobile site" : "Desktop site"}
+      </button>
       {!installed && installEvent && (
         <button
           type="button"
