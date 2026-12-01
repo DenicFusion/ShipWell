@@ -233,6 +233,12 @@ export function ShipWellProvider({ children }: { children: React.ReactNode }) {
         } catch {
           setHasAdminClaim(false);
         }
+        void u
+          .getIdToken()
+          .then((t) =>
+            fetch("/api/account/check", { method: "POST", headers: { Authorization: `Bearer ${t}` } })
+          )
+          .catch(() => undefined);
         await refreshProfile(u);
         await refreshOpenAlerts(u);
       } else {
