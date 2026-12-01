@@ -114,27 +114,54 @@ export function useDashboardShipments(params: {
   useEffect(() => {
     if (!subKey || !viaServer) return;
     let stop = false;
+    let fails = 0;
+    let hadCache = false;
+    const cacheKey = `sw_dash_${uid}`;
+    type Dash = { sent: ShipmentRecord[]; incoming: ShipmentRecord[] };
+    const apply = (d: Dash) => {
+      const fix = (s: ShipmentRecord): ShipmentRecord => ({ ...s, createdAtMs: firestoreTimeToMs(s.createdAt) });
+      setSentState({ key: subKey, docs: (d.sent || []).map(fix) });
+      setIncomingState({ key: subKey, docs: (d.incoming || []).map(fix) });
+      const ev: Record<string, TrackingEvent[]> = {};
+      const al: Record<string, ShipmentAlert[]> = {};
+      for (const s of [...(d.sent || []), ...(d.incoming || [])]) {
+        ev[s.code] = s.events || [];
+        al[s.code] = s.alerts || [];
+      }
+      setEventsMap((p) => ({ ...p, ...ev }));
+      setAlertsMap((p) => ({ ...p, ...al }));
+    };
+    // Show the last saved copy instantly, then refresh it.
+    try {
+      const saved = localStorage.getItem(cacheKey);
+      if (saved) {
+        apply(JSON.parse(saved) as Dash);
+        hadCache = true;
+      }
+    } catch {
+      /* ignore */
+    }
     const pull = async () => {
       try {
         const token = await auth.currentUser?.getIdToken();
-        if (!token) return;
+        if (!token) throw new Error("no token");
         const r = await fetch("/api/me/dashboard", { headers: { Authorization: `Bearer ${token}` } });
-        if (!r.ok) return;
-        const d = (await r.json()) as { sent: ShipmentRecord[]; incoming: ShipmentRecord[] };
+        if (!r.ok) throw new Error("bad status");
+        const d = (await r.json()) as Dash;
         if (stop) return;
-        const fix = (s: ShipmentRecord): ShipmentRecord => ({ ...s, createdAtMs: firestoreTimeToMs(s.createdAt) });
-        setSentState({ key: subKey, docs: (d.sent || []).map(fix) });
-        setIncomingState({ key: subKey, docs: (d.incoming || []).map(fix) });
-        const ev: Record<string, TrackingEvent[]> = {};
-        const al: Record<string, ShipmentAlert[]> = {};
-        for (const s of [...(d.sent || []), ...(d.incoming || [])]) {
-          ev[s.code] = s.events || [];
-          al[s.code] = s.alerts || [];
+        fails = 0;
+        apply(d);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify({ sent: d.sent, incoming: d.incoming }));
+        } catch {
+          /* ignore */
         }
-        setEventsMap((p) => ({ ...p, ...ev }));
-        setAlertsMap((p) => ({ ...p, ...al }));
       } catch {
-        /* try again on the next tick */
+        fails++;
+        if (stop) return;
+        // Never leave the page on a loading screen: after 3 misses show what we have and keep trying.
+        if (fails === 3 && !hadCache) apply({ sent: [], incoming: [] });
+        if (fails < 3) window.setTimeout(() => void pull(), 1500 * fails);
       }
     };
     void pull();
@@ -143,7 +170,7 @@ export function useDashboardShipments(params: {
       stop = true;
       window.clearInterval(t);
     };
-  }, [subKey, viaServer]);
+  }, [subKey, viaServer, uid]);
 
   // Subscribe to top-level shipment docs for sender & verified receiver
   useEffect(() => {
@@ -415,8 +442,49 @@ export function useTrackedShipmentLive(params: {
     items: ShipmentAlert[];
   }>({ key: "", items: [] });
 
+  const viaServer = shouldUseAuthProxy();
   useEffect(() => {
-    if (!code) return;
+    if (!code || !viaServer) return;
+    let stop = false;
+    let fails = 0;
+    const pull = async () => {
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        if (!token) throw new Error("no token");
+        const r = await fetch("/api/me/dashboard", { headers: { Authorization: `Bearer ${token}` } });
+        if (!r.ok) throw new Error("bad status");
+        const d = (await r.json()) as { sent: ShipmentRecord[]; incoming: ShipmentRecord[] };
+        if (stop) return;
+        const found = [...(d.sent || []), ...(d.incoming || [])].find((x) => x.code === code);
+        if (!found) {
+          setSnapState({ key: reqKey, accessMode: "not_found", shipment: null, teaser: null });
+          return;
+        }
+        setSnapState({
+          key: reqKey,
+          accessMode: "full",
+          shipment: { ...found, createdAtMs: firestoreTimeToMs(found.createdAt) },
+          teaser: null,
+        });
+        setEventsState({ key: reqKey, items: found.events || [] });
+        setAlertsState({ key: reqKey, items: found.alerts || [] });
+      } catch {
+        fails++;
+        if (stop) return;
+        if (fails < 3) window.setTimeout(() => void pull(), 1500 * fails);
+        else setSnapState({ key: reqKey, accessMode: "not_found", shipment: null, teaser: null });
+      }
+    };
+    void pull();
+    const t = window.setInterval(pull, 20000);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [code, reqKey, viaServer]);
+
+  useEffect(() => {
+    if (!code || viaServer) return;
 
     let unsubEvents: Unsubscribe = () => undefined;
     let unsubAlerts: Unsubscribe = () => undefined;
@@ -527,7 +595,7 @@ export function useTrackedShipmentLive(params: {
       unsubAlerts();
       unsubTeaser();
     };
-  }, [code, uid, reqKey]);
+  }, [code, uid, reqKey, viaServer]);
 
   const loading = Boolean(code) && snapState.key !== reqKey;
   const activeMode =

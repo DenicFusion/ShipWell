@@ -23,6 +23,7 @@ import {
   where,
 } from "firebase/firestore";
 import { auth, db, testConnection } from "@/lib/firebase";
+import { shouldUseAuthProxy } from "@/lib/auth-proxy";
 import {
   applyThemeToDocument,
   getStoredThemePreference,
@@ -236,7 +237,7 @@ export function ShipWellProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    testConnection();
+    if (!shouldUseAuthProxy()) testConnection();
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       setAuthReady(true);
@@ -270,6 +271,7 @@ export function ShipWellProvider({ children }: { children: React.ReactNode }) {
     if (!user) {
       return;
     }
+    if (shouldUseAuthProxy()) return undefined; // Firestore is unreachable here; the server supplies counts
     const cleanEmail = normalizeEmail(user.email || "");
     const uidUnread = new Map<string, boolean>();
     const emailUnread = new Map<string, boolean>();
