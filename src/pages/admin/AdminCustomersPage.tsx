@@ -179,9 +179,13 @@ export default function AdminCustomersPage() {
                       <b>{u.name}</b>
                       <small>{u.email}</small>
                     </div>
-                    <span className="go">
-                      Sent {sentN} · Receiving {recN}
-                    </span>
+                    <Link
+                      to={adminPath(`customers/${u.uid}`)}
+                      className="go"
+                      style={{ color: "var(--em)", fontWeight: 700, textAlign: "right" }}
+                    >
+                      Sent {sentN} · Receiving {recN} · View →
+                    </Link>
                   </div>
                 );
               })}
@@ -235,8 +239,12 @@ export default function AdminCustomersPage() {
                     <div className={`qd ${x.status === "done" ? "g" : "a"}`}>
                       <UserPlus className="w-4 h-4" />
                     </div>
-                    <div className="t">
-                      <b>{x.name || x.email}</b>
+                    <div className="t" onClick={() => undefined}>
+                      <b>
+                        <Link to={adminPath(`customers/${x.uid}`)} style={{ color: "inherit" }}>
+                          {x.name || x.email}
+                        </Link>
+                      </b>
                       <small>{x.email}</small>
                     </div>
                     <span className="go">

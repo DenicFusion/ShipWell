@@ -1,6 +1,6 @@
 import type express from "express";
 import { Timestamp } from "firebase-admin/firestore";
-import { getAdminDb, verifyFirebaseAdminAuth } from "./firebase-admin.ts";
+import { getAdminAuth, getAdminDb, verifyFirebaseAdminAuth } from "./firebase-admin.ts";
 import { normalizeEmail } from "../../types/tracking.ts";
 
 /**
@@ -18,17 +18,7 @@ function plain(v: unknown): unknown {
   return v;
 }
 
-export function registerMeDataRoutes(
-  app: express.Express,
-  deps: { handleServerError: (res: express.Response, err: unknown, fallback: string, step?: string) => void }
-) {
-  app.get("/api/me/dashboard", async (req, res) => {
-    try {
-      const a = await verifyFirebaseAdminAuth(req.headers);
-      if (!a || !a.email) {
-        res.status(401).json({ error: "Sign in required." });
-        return;
-      }
+async function buildDashboard(a: { uid: string; email: string; emailVerified: boolean }) {
       const db = getAdminDb();
       const email = normalizeEmail(a.email);
       const [profile, sentSnap, incSnap, thrUid, thrEmail] = await Promise.all([
@@ -73,14 +63,64 @@ export function registerMeDataRoutes(
           if (d.data()?.unreadUser) unread.add(d.id);
         });
       }
-      res.set("Cache-Control", "no-store");
-      res.json({
-        ok: true,
+      return {
         profile: profile.exists ? plain(profile.data()) : null,
         sent,
         incoming,
         unreadSupport: unread.size,
+      };
+}
+
+export function registerMeDataRoutes(
+  app: express.Express,
+  deps: { handleServerError: (res: express.Response, err: unknown, fallback: string, step?: string) => void }
+) {
+  /** Admin "view as customer": read-only copy of what a customer sees, plus account health. */
+  app.get("/api/admin/customer-view", async (req, res) => {
+    try {
+      const adm = await verifyFirebaseAdminAuth(req.headers);
+      if (!adm || !adm.isAdmin) {
+        res.status(403).json({ error: "Admins only." });
+        return;
+      }
+      const uid = String(req.query.uid || "");
+      if (!/^[A-Za-z0-9]{6,128}$/.test(uid)) {
+        res.status(400).json({ error: "Missing customer." });
+        return;
+      }
+      const rec = await getAdminAuth().getUser(uid);
+      const data = await buildDashboard({ uid, email: rec.email || "", emailVerified: rec.emailVerified });
+      const setup = await getAdminDb().collection("accountSetups").doc(uid).get();
+      const sx = setup.exists ? (setup.data() as Record<string, unknown>) : null;
+      res.set("Cache-Control", "no-store");
+      res.json({
+        ok: true,
+        ...data,
+        account: {
+          email: rec.email || "",
+          emailVerified: rec.emailVerified,
+          disabled: rec.disabled,
+          createdAt: rec.metadata.creationTime,
+          lastSignIn: rec.metadata.lastSignInTime || "",
+          providers: rec.providerData.map((p) => p.providerId),
+          setup: sx ? { status: String(sx.status || ""), opened: Boolean(sx.openedAt) } : null,
+        },
       });
+    } catch (err) {
+      deps.handleServerError(res, err, "Could not load this customer.", "customer_view");
+    }
+  });
+
+  app.get("/api/me/dashboard", async (req, res) => {
+    try {
+      const a = await verifyFirebaseAdminAuth(req.headers);
+      if (!a || !a.email) {
+        res.status(401).json({ error: "Sign in required." });
+        return;
+      }
+      const data = await buildDashboard({ uid: a.uid, email: a.email, emailVerified: a.emailVerified });
+      res.set("Cache-Control", "no-store");
+      res.json({ ok: true, ...data });
     } catch (err) {
       deps.handleServerError(res, err, "Could not load your dashboard.", "me_dashboard");
     }
