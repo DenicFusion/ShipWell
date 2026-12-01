@@ -48,6 +48,7 @@ import {
 } from "./firebase-admin.ts";
 import { notifyAdmins, removeAdminPushToken, saveAdminPushToken } from "./admin-push.ts";
 import { registerAuthProxy } from "./auth-proxy.ts";
+import { registerAccountSetupRoutes } from "./account-setup.ts";
 import {
   downloadInboundAttachments,
   isBlockedSender,
@@ -340,6 +341,7 @@ export function createApiApp(): express.Express {
 
   registerAuthProxy(app);
   registerWebmailRoutes(app, { handleServerError, getOrigin });
+  registerAccountSetupRoutes(app, { handleServerError, getOrigin });
 
   // ── AUTHENTICATION BRANDED EMAILS (RESEND) ──
   app.post("/api/auth/send-verification", async (req, res) => {

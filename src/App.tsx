@@ -23,6 +23,7 @@ import TrackPage from "@/src/pages/TrackPage";
 import DashboardPage from "@/src/pages/DashboardPage";
 import LoginPage from "@/src/pages/LoginPage";
 import SignupPage from "@/src/pages/SignupPage";
+import SetupAccountPage from "@/src/pages/SetupAccountPage";
 import ForgotPasswordPage from "@/src/pages/ForgotPasswordPage";
 import AuthActionPage from "@/src/pages/AuthActionPage";
 import LegalPage from "@/src/pages/LegalPage";
@@ -168,6 +169,7 @@ export default function App() {
               <Route path="/dashboard/account" element={<DashboardPage section="account" />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/auth/login" element={<LoginPage />} />
+              <Route path="/setup-account" element={<SetupAccountPage />} />
               <Route path="/signup" element={<SignupPage />} />
               <Route path="/auth/signup" element={<SignupPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />

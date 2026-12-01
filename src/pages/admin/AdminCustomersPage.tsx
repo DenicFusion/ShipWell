@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Loader2, Mail, Users } from "lucide-react";
+import { Copy, Loader2, Mail, UserPlus, Users } from "lucide-react";
 import { adminPath } from "@/lib/host";
 import { AdminShell } from "@/components/admin/AdminShell";
 import {
@@ -18,6 +18,8 @@ import {
   type UserProfile,
 } from "@/types/tracking";
 import toast from "react-hot-toast";
+import { apiFetch } from "@/lib/api-client";
+import { auth } from "@/lib/firebase";
 
 export default function AdminCustomersPage() {
   const { user, isAdmin } = useShipWell();
@@ -29,6 +31,34 @@ export default function AdminCustomersPage() {
   >([]);
   const [loading, setLoading] = useState(true);
   const [sendingTo, setSendingTo] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<{ url: string; emailed: boolean } | null>(null);
+
+  const createCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreating(true);
+    setCreated(null);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const r = await apiFetch<{ setupUrl: string; emailed: boolean }>("/api/admin/create-customer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: newName, email: newEmail }),
+        step: "create_customer",
+      });
+      setCreated({ url: r.setupUrl, emailed: r.emailed });
+      setNewName("");
+      setNewEmail("");
+      toast.success(r.emailed ? "Account created. Email sent." : "Account created. Copy the link below.");
+      loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create the account.");
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     try {
@@ -138,6 +168,37 @@ export default function AdminCustomersPage() {
                 <div className="ad-ok">No registered customer accounts yet.</div>
               )}
             </div>
+          </div>
+
+          {/* CREATE ACCOUNT FOR A CUSTOMER */}
+          <div className="ad-card" style={{ marginBottom: 14 }}>
+            <div className="ad-ch">
+              <b>Create customer account</b>
+              <small>For customers who cannot sign up themselves</small>
+            </div>
+            <form onSubmit={createCustomer} style={{ display: "grid", gap: 10, padding: 14 }}>
+              <input className="field" placeholder="Full name" value={newName} onChange={(e) => setNewName(e.target.value)} required />
+              <input className="field" type="email" placeholder="Email address" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required />
+              <button type="submit" disabled={creating} className="sw-btn sw-btn-primary" style={{ justifyContent: "center" }}>
+                {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+                Create and email setup link
+              </button>
+              {created && (
+                <div style={{ fontSize: 12.5, color: "var(--muted)", display: "grid", gap: 8 }}>
+                  <span>{created.emailed ? "Email sent. You can also share this link (WeChat, WhatsApp):" : "Email could not be sent. Share this link instead:"}</span>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
+                    <input className="field" readOnly value={created.url} style={{ minWidth: 0, flex: 1 }} onFocus={(e) => e.currentTarget.select()} />
+                    <button
+                      type="button"
+                      className="sw-btn sw-btn-ghost"
+                      onClick={() => navigator.clipboard?.writeText(created.url).then(() => toast.success("Link copied"), () => undefined)}
+                    >
+                      <Copy className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </form>
           </div>
 
           {/* RECEIVERS NOT SIGNED UP YET */}
