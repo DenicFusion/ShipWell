@@ -4,7 +4,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { buildAccountSetupEmail } from "../email/templates.ts";
 import { dispatchTransactionalEmail } from "../email/sender.ts";
 import { getAdminAuth, getAdminDb, verifyFirebaseAdminAuth } from "./firebase-admin.ts";
-import { normalizeEmail } from "../../types/tracking.ts";
+import { notifyAdmins } from "./admin-push.ts";
+import { ADMIN_EMAIL, normalizeEmail } from "../../types/tracking.ts";
 
 /**
  * Admin-created customer accounts. The admin enters a name and email; the customer gets a
@@ -14,6 +15,84 @@ import { normalizeEmail } from "../../types/tracking.ts";
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 40);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TTL = 7 * 24 * 3600 * 1000;
+
+const publicBase = (origin: string) => origin.replace(/^https?:\/\/(admin|webmail)\./, "https://");
+
+/** Makes a one-time setup link for a user and emails it. Returns the link and whether the email went out. */
+async function issueSetup(opts: {
+  uid: string;
+  email: string;
+  name: string;
+  origin: string;
+  createdBy: string;
+  auto?: boolean;
+}): Promise<{ setupUrl: string; emailed: boolean }> {
+  const db = getAdminDb();
+  const token = crypto.randomBytes(32).toString("base64url");
+  const old = await db.collection("accountSetupTokens").where("uid", "==", opts.uid).get();
+  const batch = db.batch();
+  old.docs.forEach((d) => batch.delete(d.ref));
+  batch.set(db.collection("accountSetupTokens").doc(sha(token)), {
+    uid: opts.uid,
+    email: opts.email,
+    expiresAt: Date.now() + TTL,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  batch.set(db.collection("accountSetups").doc(opts.uid), {
+    email: opts.email,
+    name: opts.name,
+    status: "pending",
+    createdBy: opts.createdBy,
+    ...(opts.auto ? { autoSent: true } : {}),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
+  const setupUrl = `${publicBase(opts.origin)}/setup-account?token=${token}`;
+  let emailed = false;
+  try {
+    const mail = await dispatchTransactionalEmail(
+      opts.email,
+      buildAccountSetupEmail({ setupUrl, name: opts.name, baseUrl: opts.origin }),
+      {}
+    );
+    emailed = mail.status === "sent";
+  } catch {
+    emailed = false;
+  }
+  return { setupUrl, emailed };
+}
+
+/** A half-made account has a login but no saved profile. Finish it: write the profile, email a link, alert the admin. */
+async function healHalfAccount(u: { uid: string; email?: string; displayName?: string }, origin: string) {
+  const email = normalizeEmail(u.email || "");
+  if (!email || email === normalizeEmail(ADMIN_EMAIL)) return false;
+  const db = getAdminDb();
+  const prior = await db.collection("accountSetups").doc(u.uid).get();
+  if (prior.exists) return false; // already handled once
+  const name = (u.displayName || email.split("@")[0]).replace(/[<>"\\\r\n\t]/g, "").trim().slice(0, 60) || "ShipWell Customer";
+  await db.collection("users").doc(u.uid).set(
+    {
+      uid: u.uid,
+      name,
+      email,
+      phone: "",
+      company: "",
+      prefs: { onway: true, scan: true, action: true },
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  const r = await issueSetup({ uid: u.uid, email, name, origin, createdBy: "auto", auto: true });
+  await notifyAdmins({
+    title: "Half-made account found",
+    body: `${name} (${email}) signed up but her profile was not saved. ${r.emailed ? "A setup link was emailed to her." : "Email failed, copy the link from Customers."}`,
+    url: "/customers",
+    tag: `half-${u.uid}`,
+    audience: "owner",
+  });
+  return true;
+}
 
 interface Deps {
   handleServerError: (res: express.Response, err: unknown, fallback: string, step?: string) => void;
@@ -25,8 +104,8 @@ export function registerAccountSetupRoutes(app: express.Express, deps: Deps) {
 
   app.post("/api/admin/create-customer", async (req, res) => {
     try {
-      const a = await verifyFirebaseAdminAuth(req.headers);
-      if (!a || !a.isAdmin) {
+      const adm = await verifyFirebaseAdminAuth(req.headers);
+      if (!adm || !adm.isAdmin) {
         res.status(403).json({ error: "Admins only." });
         return;
       }
@@ -93,40 +172,55 @@ export function registerAccountSetupRoutes(app: express.Express, deps: Deps) {
           { merge: true }
         );
       }
-      const token = crypto.randomBytes(32).toString("base64url");
-      const old = await db.collection("accountSetupTokens").where("uid", "==", uid).get();
-      const batch = db.batch();
-      old.docs.forEach((d) => batch.delete(d.ref));
-      batch.set(db.collection("accountSetupTokens").doc(sha(token)), {
-        uid,
-        email,
-        expiresAt: Date.now() + TTL,
-        createdAt: FieldValue.serverTimestamp(),
-      });
-      batch.set(db.collection("accountSetups").doc(uid), {
-        email,
-        name,
-        status: "pending",
-        createdBy: a.email,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-      await batch.commit();
-
-      const setupUrl = `${getOrigin(req).replace(/^https?:\/\/(admin|webmail)\./, "https://")}/setup-account?token=${token}`;
-      let emailed = false;
-      try {
-        const mail = await dispatchTransactionalEmail(
-          email,
-          buildAccountSetupEmail({ setupUrl, name, baseUrl: getOrigin(req) }),
-          {}
-        );
-        emailed = mail.status === "sent";
-      } catch {
-        emailed = false;
-      }
+      const { setupUrl, emailed } = await issueSetup({ uid, email, name, origin: getOrigin(req), createdBy: adm.email || "admin" });
       res.json({ ok: true, emailed, setupUrl });
     } catch (err) {
       handleServerError(res, err, "Could not create the account.", "create_customer");
+    }
+  });
+
+  /** Called by the app right after sign-in/sign-up: heals the signed-in user's own half-made account. */
+  app.post("/api/account/check", async (req, res) => {
+    try {
+      const a = await verifyFirebaseAdminAuth(req.headers);
+      if (!a) {
+        res.json({ ok: true, healed: false });
+        return;
+      }
+      const profile = await getAdminDb().collection("users").doc(a.uid).get();
+      if (profile.exists) {
+        res.json({ ok: true, healed: false });
+        return;
+      }
+      const rec = await getAdminAuth().getUser(a.uid);
+      const healed = await healHalfAccount(rec, getOrigin(req));
+      res.json({ ok: true, healed });
+    } catch (err) {
+      handleServerError(res, err, "Account check failed.", "account_check");
+    }
+  });
+
+  /** Admin Customers page load: finds any login that has no profile and heals it. */
+  app.post("/api/admin/sweep-half-accounts", async (req, res) => {
+    try {
+      const adm = await verifyFirebaseAdminAuth(req.headers);
+      if (!adm || !adm.isAdmin) {
+        res.status(403).json({ error: "Admins only." });
+        return;
+      }
+      const db = getAdminDb();
+      const list = await getAdminAuth().listUsers(1000);
+      const cutoff = Date.now() - 10 * 60 * 1000;
+      let healed = 0;
+      for (const u of list.users) {
+        if (!u.email || new Date(u.metadata.creationTime).getTime() > cutoff) continue;
+        const profile = await db.collection("users").doc(u.uid).get();
+        if (profile.exists) continue;
+        if (await healHalfAccount(u, getOrigin(req))) healed++;
+      }
+      res.json({ ok: true, healed });
+    } catch (err) {
+      handleServerError(res, err, "Sweep failed.", "sweep_half");
     }
   });
 

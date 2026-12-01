@@ -109,6 +109,10 @@ export default function AdminCustomersPage() {
   useEffect(() => {
     if (isAdmin) {
       loadAll();
+      auth.currentUser
+        ?.getIdToken()
+        .then((t) => fetch("/api/admin/sweep-half-accounts", { method: "POST", headers: { Authorization: `Bearer ${t}` } }))
+        .catch(() => undefined);
     }
   }, [isAdmin, loadAll]);
 
