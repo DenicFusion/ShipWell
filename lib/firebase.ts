@@ -1,5 +1,6 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { shouldUseAuthProxy } from "./auth-proxy";
 import { doc, getDocFromServer, getFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import firebaseConfigLocal from "../firebase-applet-config.json";
@@ -7,6 +8,15 @@ import firebaseConfigLocal from "../firebase-applet-config.json";
 const app = !getApps().length ? initializeApp(firebaseConfigLocal) : getApp();
 export const db = getFirestore(app, firebaseConfigLocal.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+// Regions where Google is blocked: send sign-in requests through our own domain.
+if (typeof window !== "undefined" && shouldUseAuthProxy()) {
+  try {
+    connectAuthEmulator(auth, window.location.origin, { disableWarnings: true });
+  } catch {
+    /* already connected */
+  }
+}
 export const storage = getStorage(app);
 
 let connectionChecked = false;

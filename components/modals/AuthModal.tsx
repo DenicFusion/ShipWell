@@ -12,6 +12,7 @@ import {
 } from "firebase/auth";
 import { Mail, Lock, X, Loader2 } from "lucide-react";
 import { PasswordInput } from "@/components/PasswordInput";
+import { handleNetworkAuthError } from "@/lib/auth-proxy";
 import { auth } from "@/lib/firebase";
 import { syncUserProfileDoc } from "@/lib/firestore-shipments";
 import { apiFetch } from "@/lib/api-client";
@@ -59,6 +60,8 @@ export function AuthModal({
 
   const mapAuthError = (err: unknown): string => {
     const code = (err as { code?: string })?.code || "";
+    const net = handleNetworkAuthError(err);
+    if (net) return net;
     if (code === "auth/operation-not-allowed") {
       return "Email/password sign-in isn't enabled in Firebase Authentication yet. Use Google Sign-In below or enable Email/Password in Firebase Console.";
     }
