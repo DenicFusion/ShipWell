@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { Suspense, lazy, useEffect } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -16,34 +16,47 @@ import {
   isPreviewHostname,
 } from "@/lib/host";
 import HomePage from "@/src/pages/HomePage";
-import QuotePage from "@/src/pages/QuotePage";
-import ShipPage from "@/src/pages/ShipPage";
-import BusinessShippingPage from "@/src/pages/BusinessShippingPage";
+const QuotePage = lazy(() => import("@/src/pages/QuotePage"));
+const ShipPage = lazy(() => import("@/src/pages/ShipPage"));
+const BusinessShippingPage = lazy(() => import("@/src/pages/BusinessShippingPage"));
 import TrackPage from "@/src/pages/TrackPage";
-import DashboardPage from "@/src/pages/DashboardPage";
+const DashboardPage = lazy(() => import("@/src/pages/DashboardPage"));
 import LoginPage from "@/src/pages/LoginPage";
 import SignupPage from "@/src/pages/SignupPage";
-import SetupAccountPage from "@/src/pages/SetupAccountPage";
-import ForgotPasswordPage from "@/src/pages/ForgotPasswordPage";
-import AuthActionPage from "@/src/pages/AuthActionPage";
-import LegalPage from "@/src/pages/LegalPage";
+const SetupAccountPage = lazy(() => import("@/src/pages/SetupAccountPage"));
+const ForgotPasswordPage = lazy(() => import("@/src/pages/ForgotPasswordPage"));
+const AuthActionPage = lazy(() => import("@/src/pages/AuthActionPage"));
+const LegalPage = lazy(() => import("@/src/pages/LegalPage"));
 import NotFoundPage from "@/src/pages/NotFoundPage";
-import AdminLoginPage from "@/src/pages/admin/AdminLoginPage";
-import AdminOverviewPage from "@/src/pages/admin/AdminOverviewPage";
-import AdminShipmentsPage from "@/src/pages/admin/AdminShipmentsPage";
-import AdminShipmentDetailPage from "@/src/pages/admin/AdminShipmentDetailPage";
-import AdminPaymentsPage from "@/src/pages/admin/AdminPaymentsPage";
-import AdminAlertsPage from "@/src/pages/admin/AdminAlertsPage";
-import AdminCustomersPage from "@/src/pages/admin/AdminCustomersPage";
-import AdminCustomerViewPage from "@/src/pages/admin/AdminCustomerViewPage";
-import AdminMessagesPage from "@/src/pages/admin/AdminMessagesPage";
-import AdminMailPage from "@/src/pages/admin/AdminMailPage";
-import WebmailPage from "@/src/pages/WebmailPage";
-import AdminSettingsPage from "@/src/pages/admin/AdminSettingsPage";
+const AdminLoginPage = lazy(() => import("@/src/pages/admin/AdminLoginPage"));
+const AdminOverviewPage = lazy(() => import("@/src/pages/admin/AdminOverviewPage"));
+const AdminShipmentsPage = lazy(() => import("@/src/pages/admin/AdminShipmentsPage"));
+const AdminShipmentDetailPage = lazy(() => import("@/src/pages/admin/AdminShipmentDetailPage"));
+const AdminPaymentsPage = lazy(() => import("@/src/pages/admin/AdminPaymentsPage"));
+const AdminAlertsPage = lazy(() => import("@/src/pages/admin/AdminAlertsPage"));
+const AdminCustomersPage = lazy(() => import("@/src/pages/admin/AdminCustomersPage"));
+const AdminCustomerViewPage = lazy(() => import("@/src/pages/admin/AdminCustomerViewPage"));
+const AdminMessagesPage = lazy(() => import("@/src/pages/admin/AdminMessagesPage"));
+const AdminMailPage = lazy(() => import("@/src/pages/admin/AdminMailPage"));
+const WebmailPage = lazy(() => import("@/src/pages/WebmailPage"));
+const AdminSettingsPage = lazy(() => import("@/src/pages/admin/AdminSettingsPage"));
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 60 * 1000 } },
 });
+
+/** Regional entry (shipwell.cc/cn): switches on the server-routed mode for networks that block Google, then goes on. */
+function RegionEntry({ to }: { to: string }) {
+  useEffect(() => {
+    try {
+      localStorage.setItem("sw_auth_proxy", "1");
+    } catch {
+      /* ignore */
+    }
+    window.location.replace(`${to}?authproxy=1`);
+  }, [to]);
+  return null;
+}
 
 function ScrollManager() {
   const { pathname, hash } = useLocation();
@@ -119,6 +132,7 @@ export default function App() {
           <ScrollManager />
           <RobotsMetaManager />
 
+          <Suspense fallback={<div style={{ minHeight: "60vh" }} />}>
           {onWebmailHost ? (
             <Routes>
               <Route path="*" element={<WebmailPage />} />
@@ -172,6 +186,8 @@ export default function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/auth/login" element={<LoginPage />} />
               <Route path="/setup-account" element={<SetupAccountPage />} />
+              <Route path="/cn" element={<RegionEntry to="/login" />} />
+              <Route path="/cn/*" element={<RegionEntry to="/login" />} />
               <Route path="/signup" element={<SignupPage />} />
               <Route path="/auth/signup" element={<SignupPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -203,6 +219,7 @@ export default function App() {
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           )}
+          </Suspense>
 
           <Toaster
             position="bottom-center"
