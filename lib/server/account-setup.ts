@@ -47,9 +47,27 @@ export function registerAccountSetupRoutes(app: express.Express, deps: Deps) {
       try {
         const existing = await auth.getUserByEmail(email);
         const pending = await db.collection("accountSetups").doc(existing.uid).get();
-        if (!pending.exists || pending.data()?.status !== "pending") {
-          res.status(409).json({ error: "This email already has an account. Ask her to use Forgot password." });
+        const profile = await db.collection("users").doc(existing.uid).get();
+        // Half-made accounts (signed up but profile never saved, or never verified) can be finished here.
+        const incomplete =
+          (pending.exists && pending.data()?.status === "pending") ||
+          !profile.exists ||
+          !existing.emailVerified;
+        if (!incomplete) {
+          res.status(409).json({ error: "This email already has an active account. Ask her to use Forgot password." });
           return;
+        }
+        if (!profile.exists) {
+          await db.collection("users").doc(existing.uid).set({
+            uid: existing.uid,
+            name,
+            email,
+            phone: "",
+            company: "",
+            prefs: { onway: true, scan: true, action: true },
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
         }
         uid = existing.uid;
       } catch (err) {
