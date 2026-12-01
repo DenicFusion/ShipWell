@@ -49,7 +49,9 @@ import {
 import { notifyAdmins, removeAdminPushToken, saveAdminPushToken } from "./admin-push.ts";
 import { registerAuthProxy } from "./auth-proxy.ts";
 import { registerAccountSetupRoutes } from "./account-setup.ts";
+import { registerMeDataRoutes } from "./me-data.ts";
 import {
+  decodeEntities,
   downloadInboundAttachments,
   isBlockedSender,
   registerWebmailRoutes,
@@ -342,6 +344,7 @@ export function createApiApp(): express.Express {
   registerAuthProxy(app);
   registerWebmailRoutes(app, { handleServerError, getOrigin });
   registerAccountSetupRoutes(app, { handleServerError, getOrigin });
+  registerMeDataRoutes(app, { handleServerError });
 
   // ── AUTHENTICATION BRANDED EMAILS (RESEND) ──
   app.post("/api/auth/send-verification", async (req, res) => {
@@ -1729,7 +1732,7 @@ export function createApiApp(): express.Express {
       }
 
       const inboundFiles = await downloadInboundAttachments(resendKey, emailIdRaw);
-      const textOnly = rawTextBody ? stripQuotedReply(rawTextBody) : stripHtmlTags(rawHtml);
+      const textOnly = rawTextBody ? stripQuotedReply(rawTextBody) : decodeEntities(stripHtmlTags(rawHtml));
       const cleanBody = (textOnly || (inboundFiles.length ? "" : "(Empty message)")).slice(0, 4000);
 
       const tktMatch = subject.match(/\[(TKT-[A-Z0-9]+)\]/i);

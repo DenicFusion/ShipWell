@@ -105,7 +105,8 @@ export async function syncUserProfileDoc(params: {
     }
     await markAccountExists(cleanEmail);
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${params.uid}`);
+    // Non-fatal: the login already worked. The server repairs a missing profile (/api/account/check).
+    console.warn("Profile sync skipped:", err);
   }
 }
 

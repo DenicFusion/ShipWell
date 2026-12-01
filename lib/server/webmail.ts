@@ -199,7 +199,8 @@ export async function downloadInboundAttachments(
         total += bytes.length;
         const name =
           String(a.filename || "attachment").replace(/[\\/\r\n\0"]/g, "_").slice(0, 120) || "attachment";
-        out.push({ name, type, bytes });
+        const sn = sniffFile(bytes, name, type);
+        out.push({ name: sn.name, type: sn.type, bytes });
       } catch {
         /* skip this file */
       }
@@ -237,8 +238,53 @@ export async function saveInboundFiles(
   return meta;
 }
 
+const NAMED_ENTITIES: Record<string, string> = {
+  nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", hellip: "…", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”",
+};
+
+/** Turns &nbsp; &gt; &#39; and friends into real characters (some mail apps leave them in plain text). */
+export function decodeEntities(text: string): string {
+  return String(text || "")
+    .replace(/&#x([0-9a-f]{1,6});/gi, (m, h) => {
+      const c = parseInt(h, 16);
+      return c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : m;
+    })
+    .replace(/&#(\d{1,7});/g, (m, d) => {
+      const c = parseInt(d, 10);
+      return c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : m;
+    })
+    .replace(/&([a-z]{2,8});/gi, (m, n) => NAMED_ENTITIES[n.toLowerCase()] ?? m)
+    .replace(/[ \t]{2,}/g, " ");
+}
+
+/** Works out the real file type from the first bytes, so a nameless image still opens as an image. */
+export function sniffFile(bytes: Buffer, name: string, type: string): { name: string; type: string } {
+  const b = bytes;
+  let t = "";
+  if (b.length > 4) {
+    if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) t = "image/jpeg";
+    else if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) t = "image/png";
+    else if (b.subarray(0, 4).toString("ascii") === "GIF8") t = "image/gif";
+    else if (b.subarray(0, 4).toString("ascii") === "RIFF" && b.subarray(8, 12).toString("ascii") === "WEBP") t = "image/webp";
+    else if (b.subarray(0, 4).toString("ascii") === "%PDF") t = "application/pdf";
+  }
+  const finalType = t || (generic ? type : type);
+  const ext: Record<string, string> = {
+    "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "application/pdf": "pdf",
+    "text/plain": "txt", "text/csv": "csv", "application/msword": "doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/vnd.ms-excel": "xls",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  };
+  let n = name;
+  const e = ext[finalType];
+  if (e && !/\.[a-z0-9]{2,5}$/i.test(n)) n = `${n}.${e}`;
+  return { name: n, type: finalType };
+}
+
 /** Strips the quoted earlier conversation from an emailed reply. */
-export function stripQuotedReply(text: string): string {
+export function stripQuotedReply(input: string): string {
+  const text = decodeEntities(input);
   const cut = text.search(/\n?On [^\n]{3,200}(?:\n[^\n]{0,200})?wrote:/);
   const head = cut > 0 ? text.slice(0, cut) : text;
   const lines = head.split("\n").filter((l) => !/^\s*>/.test(l));
