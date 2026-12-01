@@ -176,6 +176,20 @@ export function ShipWellProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (err) {
       console.warn("Profile read skipped:", err);
+      // Firestore unreachable (e.g. China): read the profile through our server instead.
+      try {
+        const t = await active.getIdToken();
+        const r = await fetch("/api/me/dashboard", { headers: { Authorization: `Bearer ${t}` } });
+        if (r.ok) {
+          const d = (await r.json()) as { profile?: UserProfile | null; incoming?: { alerts?: { status?: string }[] }[]; sent?: { alerts?: { status?: string }[] }[]; unreadSupport?: number };
+          if (d.profile) setProfile(d.profile);
+          const all = [...(d.sent || []), ...(d.incoming || [])];
+          setOpenAlertsCount(all.reduce((n, s) => n + (s.alerts || []).filter((a) => a.status === "open").length, 0));
+          setRawUnreadSupportCount(d.unreadSupport || 0);
+        }
+      } catch {
+        /* ignore */
+      }
     }
   }, []);
 

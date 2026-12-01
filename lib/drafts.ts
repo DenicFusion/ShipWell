@@ -244,6 +244,18 @@ export async function migrateGuestDraftToFirestore(
   uid: string,
   email?: string | null
 ): Promise<string | null> {
+  try {
+    return await migrateGuestDraftInner(uid, email);
+  } catch (err) {
+    console.warn("Draft migration skipped:", err);
+    return null;
+  }
+}
+
+async function migrateGuestDraftInner(
+  uid: string,
+  email?: string | null
+): Promise<string | null> {
   const guest = readGuestDraft();
   if (!guest || !uid) return null;
 

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type express from "express";
 import { FieldValue } from "firebase-admin/firestore";
-import { buildAccountSetupEmail } from "../email/templates.ts";
+import { buildAccountSetupEmail, buildPasswordUpdatedEmail } from "../email/templates.ts";
 import { dispatchTransactionalEmail } from "../email/sender.ts";
 import { getAdminAuth, getAdminDb, verifyFirebaseAdminAuth } from "./firebase-admin.ts";
 import { notifyAdmins } from "./admin-push.ts";
@@ -224,6 +224,39 @@ export function registerAccountSetupRoutes(app: express.Express, deps: Deps) {
     }
   });
 
+  /** Admin tracker: who was sent a setup link, who opened it, who finished. */
+  app.get("/api/admin/account-setups", async (req, res) => {
+    try {
+      const adm = await verifyFirebaseAdminAuth(req.headers);
+      if (!adm || !adm.isAdmin) {
+        res.status(403).json({ error: "Admins only." });
+        return;
+      }
+      const snap = await getAdminDb().collection("accountSetups").get();
+      const items = snap.docs
+        .map((d) => {
+          const x = d.data() as Record<string, unknown>;
+          const ts = (v: unknown) =>
+            typeof v === "number" ? v : (v as { toMillis?: () => number })?.toMillis?.() || 0;
+          return {
+            uid: d.id,
+            email: String(x.email || ""),
+            name: String(x.name || ""),
+            status: x.status === "done" ? "done" : "pending",
+            auto: x.autoSent === true,
+            openedAt: ts(x.openedAt),
+            completedAt: ts(x.completedAt),
+            updatedAt: ts(x.updatedAt),
+          };
+        })
+        .sort((a, b) => (b.completedAt || b.updatedAt) - (a.completedAt || a.updatedAt))
+        .slice(0, 50);
+      res.json({ ok: true, items });
+    } catch (err) {
+      handleServerError(res, err, "Could not load the list.", "account_setups_list");
+    }
+  });
+
   const lookup = async (token: string) => {
     if (!token || token.length < 20) return null;
     const snap = await getAdminDb().collection("accountSetupTokens").doc(sha(token)).get();
@@ -240,6 +273,11 @@ export function registerAccountSetupRoutes(app: express.Express, deps: Deps) {
         res.status(404).json({ error: "This link has expired or was already used. Ask ShipWell for a new one." });
         return;
       }
+      await getAdminDb()
+        .collection("accountSetups")
+        .doc(t.uid)
+        .set({ openedAt: Date.now() }, { merge: true })
+        .catch(() => undefined);
       res.json({ ok: true, email: t.email });
     } catch (err) {
       handleServerError(res, err, "Could not open this link.", "account_setup_get");
@@ -264,7 +302,25 @@ export function registerAccountSetupRoutes(app: express.Express, deps: Deps) {
       await getAdminDb()
         .collection("accountSetups")
         .doc(t.uid)
-        .set({ status: "done", completedAt: FieldValue.serverTimestamp() }, { merge: true });
+        .set({ status: "done", completedAt: Date.now() }, { merge: true });
+      const setup = await getAdminDb().collection("accountSetups").doc(t.uid).get();
+      const name = String(setup.data()?.name || "ShipWell Customer");
+      try {
+        await dispatchTransactionalEmail(
+          t.email,
+          buildPasswordUpdatedEmail({ name, baseUrl: publicBase(getOrigin(req)) }),
+          {}
+        );
+      } catch {
+        /* the password is already saved; the confirmation email is best-effort */
+      }
+      await notifyAdmins({
+        title: "Password created",
+        body: `${name} (${t.email}) set her password and can sign in now.`,
+        url: "/customers",
+        tag: `setup-done-${t.uid}`,
+        audience: "owner",
+      });
       res.json({ ok: true, email: t.email });
     } catch (err) {
       handleServerError(res, err, "Could not save your password.", "account_setup_post");

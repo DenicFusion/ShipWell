@@ -8,7 +8,8 @@ import {
   where,
   type Unsubscribe,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
+import { shouldUseAuthProxy } from "@/lib/auth-proxy";
 import { checkAccountExists } from "@/lib/firestore-shipments";
 import { formatShortDay } from "@/lib/quote-engine";
 import {
@@ -108,9 +109,45 @@ export function useDashboardShipments(params: {
     Record<string, boolean>
   >({});
 
+  // Where Google is blocked (China) the browser cannot reach Firestore, so read through our server instead.
+  const viaServer = shouldUseAuthProxy();
+  useEffect(() => {
+    if (!subKey || !viaServer) return;
+    let stop = false;
+    const pull = async () => {
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        if (!token) return;
+        const r = await fetch("/api/me/dashboard", { headers: { Authorization: `Bearer ${token}` } });
+        if (!r.ok) return;
+        const d = (await r.json()) as { sent: ShipmentRecord[]; incoming: ShipmentRecord[] };
+        if (stop) return;
+        const fix = (s: ShipmentRecord): ShipmentRecord => ({ ...s, createdAtMs: firestoreTimeToMs(s.createdAt) });
+        setSentState({ key: subKey, docs: (d.sent || []).map(fix) });
+        setIncomingState({ key: subKey, docs: (d.incoming || []).map(fix) });
+        const ev: Record<string, TrackingEvent[]> = {};
+        const al: Record<string, ShipmentAlert[]> = {};
+        for (const s of [...(d.sent || []), ...(d.incoming || [])]) {
+          ev[s.code] = s.events || [];
+          al[s.code] = s.alerts || [];
+        }
+        setEventsMap((p) => ({ ...p, ...ev }));
+        setAlertsMap((p) => ({ ...p, ...al }));
+      } catch {
+        /* try again on the next tick */
+      }
+    };
+    void pull();
+    const t = window.setInterval(pull, 20000);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [subKey, viaServer]);
+
   // Subscribe to top-level shipment docs for sender & verified receiver
   useEffect(() => {
-    if (!subKey) return;
+    if (!subKey || viaServer) return;
 
     const unsubSent = onSnapshot(
       query(collection(db, "shipments"), where("senderId", "==", uid)),
@@ -156,7 +193,7 @@ export function useDashboardShipments(params: {
       unsubSent();
       unsubIncoming();
     };
-  }, [subKey, uid, cleanEmail, emailVerified]);
+  }, [subKey, uid, cleanEmail, emailVerified, viaServer]);
 
   const activeSentDocs = useMemo(
     () => (subKey && sentState.key === subKey ? sentState.docs : []),
@@ -180,7 +217,7 @@ export function useDashboardShipments(params: {
   }, [activeSentDocs, activeIncomingDocs]);
 
   useEffect(() => {
-    if (!codeKey) return;
+    if (!codeKey || viaServer) return;
     const codes = codeKey.split(",").filter(Boolean);
     const unsubs: Unsubscribe[] = [];
 
@@ -224,7 +261,7 @@ export function useDashboardShipments(params: {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [codeKey]);
+  }, [codeKey, viaServer]);
 
   // Lookup receiver account existence for sent shipments
   const sentEmailsKey = useMemo(() => {

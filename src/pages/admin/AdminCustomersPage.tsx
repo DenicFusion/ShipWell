@@ -34,6 +34,21 @@ export default function AdminCustomersPage() {
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [creating, setCreating] = useState(false);
+  const [setups, setSetups] = useState<
+    { uid: string; email: string; name: string; status: "pending" | "done"; openedAt: number; completedAt: number; updatedAt: number; auto: boolean }[]
+  >([]);
+  const loadSetups = useCallback(async () => {
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const r = await apiFetch<{ items: typeof setups }>("/api/admin/account-setups", {
+        headers: { Authorization: `Bearer ${token}` },
+        step: "account_setups_list",
+      });
+      setSetups(r.items || []);
+    } catch {
+      /* optional panel */
+    }
+  }, []);
   const [created, setCreated] = useState<{ url: string; emailed: boolean } | null>(null);
 
   const createCustomer = async (e: React.FormEvent) => {
@@ -53,6 +68,7 @@ export default function AdminCustomersPage() {
       setNewEmail("");
       toast.success(r.emailed ? "Account created. Email sent." : "Account created. Copy the link below.");
       loadAll();
+      void loadSetups();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not create the account.");
     } finally {
@@ -109,12 +125,13 @@ export default function AdminCustomersPage() {
   useEffect(() => {
     if (isAdmin) {
       loadAll();
+      void loadSetups();
       auth.currentUser
         ?.getIdToken()
         .then((t) => fetch("/api/admin/sweep-half-accounts", { method: "POST", headers: { Authorization: `Bearer ${t}` } }))
         .catch(() => undefined);
     }
-  }, [isAdmin, loadAll]);
+  }, [isAdmin, loadAll, loadSetups]);
 
   const awaitingReviewCount = shipments.filter(
     (s) => s.review?.state === "pending"
@@ -204,6 +221,36 @@ export default function AdminCustomersPage() {
               )}
             </form>
           </div>
+
+          {/* PASSWORD SETUP TRACKER */}
+          {setups.length > 0 && (
+            <div className="ad-card" style={{ marginBottom: 14 }}>
+              <div className="ad-ch">
+                <b>Account setup tracker</b>
+                <small>{setups.filter((x) => x.status === "pending").length} waiting</small>
+              </div>
+              <div className="ad-q">
+                {setups.map((x) => (
+                  <div key={x.uid} className="ad-qi">
+                    <div className={`qd ${x.status === "done" ? "g" : "a"}`}>
+                      <UserPlus className="w-4 h-4" />
+                    </div>
+                    <div className="t">
+                      <b>{x.name || x.email}</b>
+                      <small>{x.email}</small>
+                    </div>
+                    <span className="go">
+                      {x.status === "done"
+                        ? `Password created ${new Date(x.completedAt).toLocaleString()}`
+                        : x.openedAt
+                          ? "Opened link, no password yet"
+                          : "Link sent, not opened"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* RECEIVERS NOT SIGNED UP YET */}
           <div>

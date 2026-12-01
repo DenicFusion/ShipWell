@@ -1248,6 +1248,31 @@ export function buildAccountSetupEmail(params: {
   };
 }
 
+export function buildPasswordUpdatedEmail(params: { name: string; baseUrl?: string }): EmailPayload {
+  const baseUrl = getBaseUrl(params.baseUrl);
+  const first = sanitizeHeaderText(firstName(params.name));
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;">Hello ${escapeHtml(first)},</p>
+    <p style="margin:0 0 14px 0;">Your ShipWell password was set successfully, and your email is confirmed. You can now sign in any time with your email and this password.</p>
+    <p style="margin:0;">If this was not you, reply to this email right away so we can secure your account.</p>
+  `;
+  return {
+    subject: sanitizeHeaderText("Your ShipWell password was updated"),
+    preheader: "Your password was set successfully.",
+    html: renderEmailShell({
+      baseUrl,
+      preheader: "Your password was set successfully.",
+      heading: "Password updated",
+      bodyHtml,
+      ctaLabel: "Open my dashboard",
+      ctaUrl: `${baseUrl}/dashboard`,
+      fallbackUrl: `${baseUrl}/dashboard`,
+      footerHtml: "ShipWell Logistics Ltd.",
+    }),
+    text: `Your ShipWell password was set successfully. Sign in any time: ${baseUrl}/dashboard\n\nIf this was not you, reply to this email right away.`,
+  };
+}
+
 export function buildBroadcastEmail(params: {
   subject: string;
   message: string;

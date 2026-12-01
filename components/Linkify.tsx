@@ -3,7 +3,14 @@ import React from "react";
 const URL_RE = /((?:https?:\/\/|www\.)[^\s<>"']+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
 
 /** Turns links and email addresses in plain text into tappable links. */
-export function Linkify({ text }: { text: string }) {
+const ENT: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const decode = (t: string) =>
+  t
+    .replace(/&#(\d{1,6});/g, (m, d) => String.fromCodePoint(Number(d) || 32))
+    .replace(/&([a-z]{2,6});/gi, (m, n) => ENT[n.toLowerCase()] ?? m);
+
+export function Linkify({ text: rawText }: { text: string }) {
+  const text = decode(rawText || "");
   const out: React.ReactNode[] = [];
   let last = 0;
   let i = 0;
