@@ -11,6 +11,7 @@ import {
   type User,
 } from "firebase/auth";
 import { Mail, Lock, X, Loader2 } from "lucide-react";
+import { PasswordInput } from "@/components/PasswordInput";
 import { auth } from "@/lib/firebase";
 import { syncUserProfileDoc } from "@/lib/firestore-shipments";
 import { apiFetch } from "@/lib/api-client";
@@ -426,10 +427,9 @@ export function AuthModal({
                 <label className="lbl" htmlFor="auth-pw">
                   Password
                 </label>
-                <input
+                <PasswordInput
                   id="auth-pw"
                   className="field"
-                  type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={
