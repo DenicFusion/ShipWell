@@ -8,6 +8,7 @@ import {
 } from "firebase/auth";
 import { Loader2, Lock } from "lucide-react";
 import { PasswordInput } from "@/components/PasswordInput";
+import { handleNetworkAuthError } from "@/lib/auth-proxy";
 import { auth } from "@/lib/firebase";
 import { syncUserProfileDoc } from "@/lib/firestore-shipments";
 import { apiFetch } from "@/lib/api-client";
@@ -80,9 +81,10 @@ function LoginForm() {
     } catch (err) {
       const code = (err as { code?: string })?.code || "";
       setError(
-        code === "auth/operation-not-allowed"
-          ? "Email/password sign-in isn't enabled in Firebase Authentication yet. Please use Google Sign-In below."
-          : "That email and password don't match."
+        handleNetworkAuthError(err) ||
+          (code === "auth/operation-not-allowed"
+            ? "Email/password sign-in isn't enabled in Firebase Authentication yet. Please use Google Sign-In below."
+            : "That email and password don't match.")
       );
     } finally {
       setBusy(false);

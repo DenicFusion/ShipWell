@@ -1,4 +1,5 @@
 import { PasswordInput } from "@/components/PasswordInput";
+import { handleNetworkAuthError } from "@/lib/auth-proxy";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -106,13 +107,14 @@ function SignupForm() {
     } catch (err) {
       const code = (err as { code?: string })?.code || "";
       setError(
-        code === "auth/operation-not-allowed"
+        handleNetworkAuthError(err) ||
+        (code === "auth/operation-not-allowed"
           ? "Email/password sign-up isn't enabled in Firebase Authentication yet. Use Google Sign-In above."
           : code === "auth/email-already-in-use"
             ? "An account with this email already exists."
             : err instanceof Error
               ? err.message
-              : "Could not create account."
+              : "Could not create account.")
       );
     } finally {
       setBusy(false);

@@ -9,7 +9,15 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/identitytoolkit.googleapis.com/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/securetoken.googleapis.com/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!api/|identitytoolkit.googleapis.com/|securetoken.googleapis.com/).*)",
       "destination": "/index.html"
     }
   ],
