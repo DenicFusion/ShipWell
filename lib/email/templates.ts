@@ -1219,6 +1219,35 @@ export function buildStaffInviteEmail(params: {
   };
 }
 
+export function buildAccountSetupEmail(params: {
+  setupUrl: string;
+  name: string;
+  baseUrl?: string;
+}): EmailPayload {
+  const baseUrl = getBaseUrl(params.baseUrl);
+  const first = sanitizeHeaderText(firstName(params.name));
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;">Hello ${escapeHtml(first)},</p>
+    <p style="margin:0 0 14px 0;">We created a ShipWell account for you so you can track your parcel.</p>
+    <p style="margin:0;">Tap the button below to confirm your email and choose your password. You will use it to sign in from now on. This link expires in 7 days.</p>
+  `;
+  return {
+    subject: sanitizeHeaderText("Set up your ShipWell account"),
+    preheader: "Confirm your email and choose your password.",
+    html: renderEmailShell({
+      baseUrl,
+      preheader: "Confirm your email and choose your password.",
+      heading: "Your ShipWell account is ready",
+      bodyHtml,
+      ctaLabel: "Confirm email and set password",
+      ctaUrl: params.setupUrl,
+      fallbackUrl: params.setupUrl,
+      footerHtml: "If you were not expecting this email, you can ignore it. ShipWell Logistics Ltd.",
+    }),
+    text: `Your ShipWell account is ready.\n\nConfirm your email and choose your password: ${params.setupUrl}\n\nThis link expires in 7 days.`,
+  };
+}
+
 export function buildBroadcastEmail(params: {
   subject: string;
   message: string;

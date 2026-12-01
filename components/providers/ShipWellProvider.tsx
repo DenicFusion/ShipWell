@@ -411,8 +411,17 @@ export function ShipWellProvider({ children }: { children: React.ReactNode }) {
             await refreshProfile(authedUser);
             await refreshOpenAlerts(authedUser);
             const cb = authModalOpts.onDone;
+            const code = authModalOpts.trackingCode;
             setAuthModalOpts(null);
-            if (cb) cb(authedUser, isNew);
+            if (cb) {
+              cb(authedUser, isNew);
+            } else {
+              // No custom destination: take the customer to their dashboard.
+              const here = window.location.pathname;
+              if (!here.startsWith("/dashboard") && !here.startsWith("/ship")) {
+                navigate(code ? `/dashboard/track/${code}` : "/dashboard");
+              }
+            }
           }}
         />
       )}
