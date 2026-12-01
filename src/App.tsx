@@ -35,6 +35,7 @@ import AdminShipmentDetailPage from "@/src/pages/admin/AdminShipmentDetailPage";
 import AdminPaymentsPage from "@/src/pages/admin/AdminPaymentsPage";
 import AdminAlertsPage from "@/src/pages/admin/AdminAlertsPage";
 import AdminCustomersPage from "@/src/pages/admin/AdminCustomersPage";
+import AdminCustomerViewPage from "@/src/pages/admin/AdminCustomerViewPage";
 import AdminMessagesPage from "@/src/pages/admin/AdminMessagesPage";
 import AdminMailPage from "@/src/pages/admin/AdminMailPage";
 import WebmailPage from "@/src/pages/WebmailPage";
@@ -134,6 +135,7 @@ export default function App() {
               <Route path="/thread/:id" element={<AdminMessagesPage />} />
               <Route path="/mail" element={<AdminMailPage />} />
               <Route path="/customers" element={<AdminCustomersPage />} />
+              <Route path="/customers/:uid" element={<AdminCustomerViewPage />} />
               <Route path="/settings" element={<AdminSettingsPage />} />
               <Route path="/admin" element={<Navigate to="/" replace />} />
               <Route path="/admin/login" element={<Navigate to="/login" replace />} />
@@ -188,6 +190,7 @@ export default function App() {
                   <Route path="/admin/thread/:id" element={<AdminMessagesPage />} />
                   <Route path="/admin/mail" element={<AdminMailPage />} />
                   <Route path="/admin/customers" element={<AdminCustomersPage />} />
+                  <Route path="/admin/customers/:uid" element={<AdminCustomerViewPage />} />
                   <Route path="/admin/settings" element={<AdminSettingsPage />} />
                 </>
               ) : (
