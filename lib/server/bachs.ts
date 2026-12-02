@@ -832,10 +832,15 @@ export async function createCustomsCheckout(params: {
       ? shipment.sender?.name || "ShipWell Sender"
       : shipment.receiver?.name || "ShipWell Customer";
 
+  // Admin can fix the payment method for a charge (manual: bank transfer etc.); that choice wins.
+  const forcedMethodId =
+    alert.payMode === "manual" && alert.payMethodId ? String(alert.payMethodId) : "";
+  const effectiveMethodId = forcedMethodId || params.paymentMethodId;
+
   // Check if customer selected a manual payment method configured by Admin
-  if (params.paymentMethodId) {
+  if (effectiveMethodId) {
     const allMethods = await listAllPaymentMethodsServer();
-    const chosenMethod = allMethods.find((m) => m.id === params.paymentMethodId);
+    const chosenMethod = allMethods.find((m) => m.id === effectiveMethodId);
     if (!chosenMethod || !chosenMethod.enabled) {
       throw Object.assign(new Error("Selected payment method is not available."), {
         status: 400,
@@ -859,6 +864,7 @@ export async function createCustomsCheckout(params: {
         baseUsd: amount,
         method: chosenMethod,
         baseUrl: baseOrigin,
+        expiresAtOverride: Number(alert.dueAt || 0) || undefined,
       });
 
       const paymentDoc: CustomsPaymentInfo = {
@@ -3249,6 +3255,32 @@ export async function adminShipmentUpdate(params: {
     return v;
   };
 
+  const parsePay = async (
+    src: Record<string, any>,
+    prev?: ShipmentAlert
+  ): Promise<{ payMode: "site" | "link" | "manual"; link: string; methodId: string; dueAt: number | null }> => {
+    const mode = src.payMode === "link" ? "link" : src.payMode === "manual" ? "manual" : "site";
+    let link = "";
+    let methodId = "";
+    if (mode === "link") {
+      link = cleanLink(src.payLinkUrl);
+      if (!link) throw new Error("Enter your payment link (it must start with https://).");
+    }
+    if (mode === "manual") {
+      methodId = String(src.payMethodId || "").trim();
+      const all = await listAllPaymentMethodsServer();
+      const m = all.find((x) => x.id === methodId);
+      if (!m || !m.enabled || m.type === "automatic" || m.type === "cash") {
+        throw new Error("Choose an enabled manual payment method (bank transfer, mobile money or similar).");
+      }
+    }
+    const hours = Number(src.dueHours);
+    let dueAt: number | null = prev?.dueAt ?? null;
+    if (Number.isFinite(hours) && hours > 0) dueAt = now + Math.min(hours, 24 * 60) * 3600_000;
+    else if (src.dueHours === 0 || src.dueHours === "0") dueAt = null;
+    return { payMode: mode, link, methodId, dueAt };
+  };
+
   if (params.action === "negotiate_charge") {
     const alertId = String(d.alertId || "").trim();
     const agreed = Number(Number(d.agreedAmount).toFixed(2));
@@ -3266,11 +3298,10 @@ export async function adminShipmentUpdate(params: {
     }
     const before = Number(al.amount || 0);
     const original = Number(al.negotiation?.originalAmount ?? before);
-    if (Math.abs(agreed - before) < 0.005 && !d.to && !d.payMode) throw new Error("The agreed amount is the same as the current amount.");
+    if (Math.abs(agreed - before) < 0.005 && !d.to && !d.payMode && !d.dueHours) throw new Error("The agreed amount is the same as the current amount.");
     const chargeName = String(al.chargeType || "Customs charge");
     const to = d.to === "sender" ? "sender" : d.to === "receiver" ? "receiver" : al.to;
-    const link = cleanLink(d.payLinkUrl);
-    const payMode = d.payMode === "link" && link ? "link" : "site";
+    const pay = await parsePay(d, al);
     const prevPay = (al.payment || {}) as Record<string, unknown>;
     const evLabel = `${chargeName} negotiated: $${before.toFixed(2)} → $${agreed.toFixed(2)}`;
     const evNote = `Agreed with ${withWho}.${nnote ? ` ${nnote}` : ""}`;
@@ -3281,8 +3312,10 @@ export async function adminShipmentUpdate(params: {
       to,
       title: `${chargeName} ($${agreed.toFixed(2)})`,
       negotiation: { originalAmount: original, agreedAmount: agreed, with: withWho, ...(nnote ? { note: nnote } : {}), at: now, by: actor.email },
-      payMode,
-      payLinkUrl: payMode === "link" ? link : FieldValue.delete(),
+      payMode: pay.payMode,
+      payLinkUrl: pay.payMode === "link" ? pay.link : FieldValue.delete(),
+      payMethodId: pay.payMode === "manual" ? pay.methodId : FieldValue.delete(),
+      dueAt: pay.dueAt ?? FieldValue.delete(),
       payment: { ...prevPay, status: "unpaid", checkoutId: null, checkoutUrl: null, lastError: null },
     });
     batch.set(shipRef.collection("events").doc(), {
@@ -3383,8 +3416,7 @@ export async function adminShipmentUpdate(params: {
   const origAmt = Number(Number(d.originalAmount).toFixed(2));
   const negWith = String(d.negotiatedWith || "").trim().slice(0, 160);
   const negotiated = Number.isFinite(origAmt) && origAmt > amount && Boolean(negWith);
-  const addLink = cleanLink(d.payLinkUrl);
-  const addPayMode = d.payMode === "link" && addLink ? "link" : "site";
+  const addPay = await parsePay(d);
   const nextStage = status === "In Transit" || status === "At Hub" ? "Customs" : status;
   const evLabel = negotiated
     ? `${chargeType} added after negotiation ($${origAmt.toFixed(2)} → $${amount.toFixed(2)})`
@@ -3396,8 +3428,10 @@ export async function adminShipmentUpdate(params: {
     to, kind: "duty", chargeType, currency, holdShipment: hold, heldAt,
     title: `${chargeType} ($${amount.toFixed(2)})`,
     message: note, amount, status: "open",
-    payMode: addPayMode,
-    ...(addPayMode === "link" ? { payLinkUrl: addLink } : {}),
+    payMode: addPay.payMode,
+    ...(addPay.payMode === "link" ? { payLinkUrl: addPay.link } : {}),
+    ...(addPay.payMode === "manual" ? { payMethodId: addPay.methodId } : {}),
+    ...(addPay.dueAt ? { dueAt: addPay.dueAt } : {}),
     ...(negotiated
       ? { negotiation: { originalAmount: origAmt, agreedAmount: amount, with: negWith, note, at: now, by: actor.email } }
       : {}),

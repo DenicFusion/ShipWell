@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { PayModeFields, EMPTY_PAY, type PayConfig } from "@/components/admin/PayModeFields";
+import { DueCountdown } from "@/components/DueCountdown";
 import { Link, useParams } from "react-router-dom";
 import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
 import { collection, doc, onSnapshot, orderBy, query } from "firebase/firestore";
@@ -174,15 +176,13 @@ export default function AdminShipmentDetailPage() {
   const [chgNegotiated, setChgNegotiated] = useState(false);
   const [chgOriginal, setChgOriginal] = useState("");
   const [chgNegWith, setChgNegWith] = useState("");
-  const [chgPayLink, setChgPayLink] = useState(false);
-  const [chgPayUrl, setChgPayUrl] = useState("");
+  const [chgPay, setChgPay] = useState<PayConfig>(EMPTY_PAY);
   const [negId, setNegId] = useState("");
   const [negAmount, setNegAmount] = useState("");
   const [negWith, setNegWith] = useState("");
   const [negNote, setNegNote] = useState("");
   const [negTo, setNegTo] = useState<AlertTarget>("receiver");
-  const [negLink, setNegLink] = useState(false);
-  const [negUrl, setNegUrl] = useState("");
+  const [negPay, setNegPay] = useState<PayConfig>(EMPTY_PAY);
   const [paidConfirmId, setPaidConfirmId] = useState("");
 
   // Refund modal + re-auth password (supports customs charge or booking refund)
@@ -1045,9 +1045,15 @@ export default function AdminShipmentDetailPage() {
                                     {formatUsd(al.negotiation.agreedAmount, al.currency || "USD")}
                                   </small>
                                 )}
-                                {al.payMode === "link" && (
-                                  <small style={{ color: "var(--muted)" }}>Customer pays through your payment link</small>
-                                )}
+                                <small style={{ color: "var(--muted)" }}>
+                                  Payment:{" "}
+                                  {al.payMode === "link"
+                                    ? "your payment link"
+                                    : al.payMode === "manual"
+                                      ? `manual with proof${al.payMethodId ? ` (${al.payMethodId})` : ""}`
+                                      : "site checkout"}
+                                </small>
+                                {!isPaid && al.dueAt ? <DueCountdown dueAt={al.dueAt} compact /> : null}
                               </div>
                               <strong>
                                 {formatUsd(al.amount, al.currency || "USD")}
@@ -1096,8 +1102,12 @@ export default function AdminShipmentDetailPage() {
                                         setNegWith(al.negotiation?.with || "");
                                         setNegNote("");
                                         setNegTo(al.to === "sender" ? "sender" : "receiver");
-                                        setNegLink(al.payMode === "link");
-                                        setNegUrl(al.payLinkUrl || "");
+                                        setNegPay({
+                                          mode: al.payMode || "site",
+                                          url: al.payLinkUrl || "",
+                                          methodId: al.payMethodId || "",
+                                          hours: "",
+                                        });
                                       }}
                                     >
                                       Negotiate
@@ -1173,8 +1183,10 @@ export default function AdminShipmentDetailPage() {
                                   withWho: negWith,
                                   note: negNote,
                                   to: negTo,
-                                  payMode: negLink ? "link" : "site",
-                                  payLinkUrl: negLink ? negUrl : "",
+                                  payMode: negPay.mode,
+                                  payLinkUrl: negPay.url,
+                                  payMethodId: negPay.methodId,
+                                  dueHours: negPay.hours ? Number(negPay.hours) : undefined,
                                 });
                                 toast.success("Negotiation recorded. Customer notified.");
                                 setNegId("");
@@ -1214,13 +1226,7 @@ export default function AdminShipmentDetailPage() {
                               <label className="lbl" htmlFor="neg-note">Note to customer (optional)</label>
                               <input id="neg-note" className="field" value={negNote} onChange={(e) => setNegNote(e.target.value)} maxLength={400} placeholder="e.g. Reduced after we supplied the invoice" />
                             </div>
-                            <label className="chk">
-                              <input type="checkbox" checked={negLink} onChange={(e) => setNegLink(e.target.checked)} />
-                              <span>Customer pays through my payment link</span>
-                            </label>
-                            {negLink && (
-                              <input className="field" type="url" inputMode="url" value={negUrl} onChange={(e) => setNegUrl(e.target.value)} placeholder="https://pay.example.com/your-link" required />
-                            )}
+                            <PayModeFields idPrefix="neg" value={negPay} onChange={setNegPay} />
                             <div style={{ display: "flex", gap: 8 }}>
                               <button type="submit" disabled={busyAction !== ""} className="sw-btn sw-btn-em">
                                 {busyAction === "negotiate" ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
@@ -1256,8 +1262,10 @@ export default function AdminShipmentDetailPage() {
                           to: chgTo,
                           originalAmount: chgNegotiated ? Number(chgOriginal) : undefined,
                           negotiatedWith: chgNegotiated ? chgNegWith : undefined,
-                          payMode: chgPayLink ? "link" : "site",
-                          payLinkUrl: chgPayLink ? chgPayUrl : "",
+                          payMode: chgPay.mode,
+                          payLinkUrl: chgPay.url,
+                          payMethodId: chgPay.methodId,
+                          dueHours: chgPay.hours ? Number(chgPay.hours) : undefined,
                           actorUid: user.uid,
                           actorEmail: adminEmail,
                         });
@@ -1266,6 +1274,7 @@ export default function AdminShipmentDetailPage() {
                         setChgNegotiated(false);
                         setChgOriginal("");
                         setChgNegWith("");
+                        setChgPay(EMPTY_PAY);
                         toast.success(
                           `${chgType} ($${amt.toFixed(2)}) added & receiver notified`
                         );
@@ -1384,17 +1393,7 @@ export default function AdminShipmentDetailPage() {
                       </div>
                     )}
 
-                    <label className="chk">
-                      <input
-                        type="checkbox"
-                        checked={chgPayLink}
-                        onChange={(e) => setChgPayLink(e.target.checked)}
-                      />
-                      <span>Customer pays through my payment link (instead of the site checkout)</span>
-                    </label>
-                    {chgPayLink && (
-                      <input className="field" type="url" inputMode="url" value={chgPayUrl} onChange={(e) => setChgPayUrl(e.target.value)} placeholder="https://pay.example.com/your-link" required />
-                    )}
+                    <PayModeFields idPrefix="chg" value={chgPay} onChange={setChgPay} />
 
                     <label className="chk">
                       <input

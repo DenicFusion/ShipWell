@@ -393,12 +393,16 @@ export async function createManualPaymentRecord(params: {
   baseUsd: number;
   method: PaymentMethodRecord;
   baseUrl?: string;
+  expiresAtOverride?: number;
 }): Promise<ManualPaymentRecord> {
   const { db, method } = params;
   const now = Date.now();
   const amounts = calculateMethodAmounts(params.baseUsd, method);
   const reference = generatePaymentReference();
-  const expiresAt = now + Math.max(15, method.windowMinutes || 1440) * 60_000;
+  const expiresAt =
+    params.expiresAtOverride && params.expiresAtOverride > now + 60_000
+      ? params.expiresAtOverride
+      : now + Math.max(15, method.windowMinutes || 1440) * 60_000;
   const paymentId = `pay_${crypto.randomBytes(8).toString("hex")}`;
   const formattedInstructions = formatMethodInstructions(method.instructions || "", {
     amount: amounts.convertedAmount.toFixed(amounts.currency === "JPY" ? 0 : 2),

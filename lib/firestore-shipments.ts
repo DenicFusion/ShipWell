@@ -1249,8 +1249,10 @@ export async function adminAddCustomsCharge(params: {
   to?: AlertTarget;
   originalAmount?: number;
   negotiatedWith?: string;
-  payMode?: "site" | "link";
+  payMode?: "site" | "link" | "manual";
   payLinkUrl?: string;
+  payMethodId?: string;
+  dueHours?: number;
   actorUid: string;
   actorEmail: string;
 }): Promise<string> {
@@ -1283,6 +1285,8 @@ export async function adminAddCustomsCharge(params: {
     negotiatedWith: params.negotiatedWith,
     payMode: params.payMode,
     payLinkUrl: params.payLinkUrl,
+    payMethodId: params.payMethodId,
+    dueHours: params.dueHours,
   });
   const alertId = result.alertId || "";
   const negotiatedNote =
@@ -1327,8 +1331,10 @@ export async function adminNegotiateCharge(params: {
   withWho: string;
   note?: string;
   to?: AlertTarget;
-  payMode?: "site" | "link";
+  payMode?: "site" | "link" | "manual";
   payLinkUrl?: string;
+  payMethodId?: string;
+  dueHours?: number;
 }): Promise<void> {
   const { shipment, alert } = params;
   const agreed = Number(Number(params.agreedAmount).toFixed(2));
@@ -1341,6 +1347,8 @@ export async function adminNegotiateCharge(params: {
     to: params.to,
     payMode: params.payMode,
     payLinkUrl: params.payLinkUrl,
+    payMethodId: params.payMethodId,
+    dueHours: params.dueHours,
   });
   const to = params.to || alert.to;
   const targetEmail = to === "sender" ? shipment.senderEmail : shipment.receiverEmail;
