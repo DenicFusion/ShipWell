@@ -30,7 +30,7 @@ import {
   type WebhookEventLog,
 } from "@/types/tracking";
 
-type SettingsTab = "bachs" | "methods" | "resend" | "gateways" | "routing" | "activity";
+type SettingsTab = "bachs" | "methods" | "media" | "resend" | "gateways" | "routing" | "activity";
 
 const BACHS_EVENTS = [
   "collection.succeeded",
@@ -189,6 +189,13 @@ export default function AdminSettingsPage() {
   const [enableBachsBooking, setEnableBachsBooking] = useState(true);
   const [enablePayOnPickup, setEnablePayOnPickup] = useState(true);
 
+  // Cloudinary
+  const [cldCloudName, setCldCloudName] = useState("");
+  const [cldApiKey, setCldApiKey] = useState("");
+  const [cldFolderPrefix, setCldFolderPrefix] = useState("shipwell");
+  const [cldSecretInput, setCldSecretInput] = useState("");
+  const [cldTestResult, setCldTestResult] = useState("");
+
   // Live activity & test checkout results
   const [webhookLogs, setWebhookLogs] = useState<WebhookEventLog[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
@@ -235,6 +242,10 @@ export default function AdminSettingsPage() {
     setOfferChoice(Boolean(s.routing.offerChoice));
     setEnableBachsBooking(s.routing.enableBachsBooking !== false);
     setEnablePayOnPickup(s.routing.enablePayOnPickup !== false);
+
+    setCldCloudName(s.cloudinary?.cloudName || "");
+    setCldApiKey(s.cloudinary?.apiKey || "");
+    setCldFolderPrefix(s.cloudinary?.folderPrefix || "shipwell");
   }, []);
 
   const fetchSettings = useCallback(async () => {
@@ -391,6 +402,7 @@ export default function AdminSettingsPage() {
       setStripeWebhookInput("");
       setPaystackSecretInput("");
       setPaystackWebhookInput("");
+      setCldSecretInput("");
       toast.success("Encrypted settings saved");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed.");
@@ -536,6 +548,30 @@ export default function AdminSettingsPage() {
     }
   };
 
+  const handleTestCloudinary = async () => {
+    if (!auth.currentUser) return;
+    setBusyTool("test-cloudinary");
+    setCldTestResult("");
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch("/api/admin/settings/test-cloudinary", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Cloudinary connection test failed.");
+      const msg = data.message || "Cloudinary connected";
+      setCldTestResult(msg);
+      toast.success(msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Test failed.";
+      setCldTestResult(msg);
+      toast.error(msg);
+    } finally {
+      setBusyTool("");
+    }
+  };
+
   const bachsStatusBadge = settings?.bachs.secrets.sandboxSecretKey.configured ||
     settings?.bachs.secrets.liveSecretKey.configured
       ? envMode === "live"
@@ -584,6 +620,7 @@ export default function AdminSettingsPage() {
           [
             ["bachs", "Bachs payments"],
             ["methods", "Payment methods"],
+            ["media", "Media (Cloudinary)"],
             ["resend", "Email (Resend)"],
             ["gateways", "Other gateways"],
             ["routing", "Routing"],
@@ -607,6 +644,136 @@ export default function AdminSettingsPage() {
         <div className="dx-skel" style={{ height: 300 }} />
       ) : tab === "methods" ? (
         <PaymentMethodsManager />
+      ) : tab === "media" ? (
+        <div className="ad-card">
+          <div className="ad-ch">
+            <div>
+              <b>Cloudinary Media Storage</b>
+              <span
+                className={`mini ${
+                  settings?.cloudinary?.cloudName &&
+                  settings?.cloudinary?.apiKey &&
+                  settings?.cloudinary?.secrets?.apiSecret?.configured
+                    ? "g"
+                    : "a"
+                }`}
+              >
+                {settings?.cloudinary?.cloudName &&
+                settings?.cloudinary?.apiKey &&
+                settings?.cloudinary?.secrets?.apiSecret?.configured
+                  ? "Connected"
+                  : "Using server fallback"}
+              </span>
+            </div>
+            <small>Payment proofs, IDs &amp; parcel photos (up to 10 MB)</small>
+          </div>
+          <form
+            className="ad-cb ad-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await submitSettingsPatch({
+                cloudinary: {
+                  cloudName: cldCloudName.trim(),
+                  apiKey: cldApiKey.trim(),
+                  folderPrefix: cldFolderPrefix.trim() || "shipwell",
+                  ...(cldSecretInput.trim()
+                    ? { apiSecret: cldSecretInput.trim() }
+                    : {}),
+                },
+              });
+            }}
+          >
+            <div className="cfg-note" style={{ marginBottom: 4 }}>
+              <div>
+                Uploads automatically use <b>Cloudinary signed direct upload</b> once configured (or via{" "}
+                <code>CLOUDINARY_CLOUD_NAME</code>, <code>CLOUDINARY_API_KEY</code>,{" "}
+                <code>CLOUDINARY_API_SECRET</code> env vars). When unconfigured, compressed receipts and images use the built-in server fallback.
+              </div>
+            </div>
+
+            <div className="g2">
+              <div className="fw">
+                <label className="lbl" htmlFor="cld-cloud">
+                  Cloud Name
+                </label>
+                <input
+                  id="cld-cloud"
+                  className="field mono"
+                  value={cldCloudName}
+                  onChange={(e) => setCldCloudName(e.target.value)}
+                  placeholder="e.g. dxyz123abc"
+                />
+              </div>
+              <div className="fw">
+                <label className="lbl" htmlFor="cld-key">
+                  API Key
+                </label>
+                <input
+                  id="cld-key"
+                  className="field mono"
+                  value={cldApiKey}
+                  onChange={(e) => setCldApiKey(e.target.value)}
+                  placeholder="e.g. 123456789012345"
+                />
+              </div>
+            </div>
+
+            <SecretInputField
+              id="cld-secret"
+              label="API Secret"
+              placeholder="Cloudinary API secret"
+              hint="Encrypted with AES-256-GCM on the server; used only to sign upload requests."
+              mask={settings?.cloudinary?.secrets?.apiSecret}
+              value={cldSecretInput}
+              onChange={setCldSecretInput}
+            />
+
+            <div className="fw">
+              <label className="lbl" htmlFor="cld-folder">
+                Folder prefix
+              </label>
+              <input
+                id="cld-folder"
+                className="field mono"
+                value={cldFolderPrefix}
+                onChange={(e) => setCldFolderPrefix(e.target.value)}
+                placeholder="shipwell"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="sw-btn sw-btn-em"
+              >
+                {saving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Check className="w-4 h-4" />
+                )}
+                Save Cloudinary settings
+              </button>
+              <button
+                type="button"
+                disabled={busyTool !== ""}
+                className="sw-btn sw-btn-ghost"
+                onClick={handleTestCloudinary}
+              >
+                {busyTool === "test-cloudinary" ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : null}
+                Test connection
+              </button>
+            </div>
+
+            {cldTestResult && (
+              <div className="cfg-note" style={{ marginBottom: 0 }}>
+                <span>{cldTestResult}</span>
+              </div>
+            )}
+          </form>
+        </div>
       ) : tab === "bachs" ? (
         <div className="ad-split">
           <div>

@@ -646,6 +646,14 @@ export interface AdminPaymentSettingsPublic {
     enableBachsBooking: boolean;
     enablePayOnPickup: boolean;
   };
+  cloudinary?: {
+    cloudName: string;
+    apiKey: string;
+    folderPrefix?: string;
+    secrets: {
+      apiSecret: SecretMask;
+    };
+  };
   updatedAt?: number | null;
   updatedBy?: string | null;
   encryptionReady?: boolean;

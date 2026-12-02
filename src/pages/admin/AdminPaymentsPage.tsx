@@ -584,7 +584,9 @@ export default function AdminPaymentsPage() {
                         )}
                         {selected.proof.screenshotUrl && (
                           <div style={{ marginTop: 4 }}>
-                            {selected.proof.screenshotName?.toLowerCase().endsWith(".pdf") ? (
+                            {selected.proof.screenshotName?.toLowerCase().endsWith(".pdf") ||
+                            /\.pdf(\?|$)/i.test(selected.proof.screenshotUrl) ||
+                            selected.proof.screenshotUrl.includes("/raw/upload/") ? (
                               <a
                                 href={selected.proof.screenshotUrl}
                                 target="_blank"
@@ -592,7 +594,7 @@ export default function AdminPaymentsPage() {
                                 className="sw-btn sw-btn-ghost"
                               >
                                 <FileText className="w-4 h-4" />
-                                Open PDF receipt ({selected.proof.screenshotName})
+                                Open PDF receipt ({selected.proof.screenshotName || "PDF"})
                                 <ExternalLink className="w-3.5 h-3.5" />
                               </a>
                             ) : (

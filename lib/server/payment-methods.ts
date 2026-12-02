@@ -161,6 +161,9 @@ function normalizeMethodInput(
   };
 }
 
+const SEED_META_COLLECTION = "adminSettings";
+const SEED_META_DOC = "paymentMethodsMeta";
+
 export async function ensureSeedPaymentMethods(
   db: Firestore
 ): Promise<PaymentMethodRecord[]> {
@@ -170,6 +173,13 @@ export async function ensureSeedPaymentMethods(
       ...(d.data() as PaymentMethodRecord),
       id: d.id,
     }));
+  }
+
+  // If methods were already seeded once (and later deleted by admin), do not resurrect defaults.
+  const metaRef = db.collection(SEED_META_COLLECTION).doc(SEED_META_DOC);
+  const metaSnap = await metaRef.get();
+  if (metaSnap.exists && metaSnap.data()?.seeded === true) {
+    return [];
   }
 
   const now = Date.now();
@@ -186,6 +196,11 @@ export async function ensureSeedPaymentMethods(
       updatedAt: FieldValue.serverTimestamp(),
     });
   }
+  batch.set(
+    metaRef,
+    { seeded: true, seededAt: FieldValue.serverTimestamp() },
+    { merge: true }
+  );
   await batch.commit();
   return seeded;
 }
@@ -243,17 +258,22 @@ export async function savePaymentMethodAdmin(
     createdAtMs: existing?.createdAtMs || now,
     updatedAtMs: now,
   };
-  await db
-    .collection("paymentMethods")
-    .doc(record.id)
-    .set(
-      {
-        ...record,
-        createdAt: existing ? undefined : FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true }
-    );
+  const batch = db.batch();
+  batch.set(
+    db.collection("paymentMethods").doc(record.id),
+    {
+      ...record,
+      createdAt: existing ? undefined : FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  batch.set(
+    db.collection(SEED_META_COLLECTION).doc(SEED_META_DOC),
+    { seeded: true, updatedAt: FieldValue.serverTimestamp() },
+    { merge: true }
+  );
+  await batch.commit();
   await db.collection("auditLogs").add({
     actorUid: actor.uid,
     actorEmail: actor.email,
@@ -338,43 +358,26 @@ export async function deleteOrDisablePaymentMethodAdmin(
 ): Promise<{ action: "deleted" | "disabled"; id: string }> {
   const db = getAdminDb();
   const id = sanitizeMethodId(methodId);
-  const usedSnap = await db
-    .collection("payments")
-    .where("methodId", "==", id)
-    .limit(1)
-    .get();
-  if (!usedSnap.empty) {
-    await db
-      .collection("paymentMethods")
-      .doc(id)
-      .set(
-        {
-          enabled: false,
-          updatedAtMs: Date.now(),
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-    await db.collection("auditLogs").add({
-      actorUid: actor.uid,
-      actorEmail: actor.email,
-      action: "disable_payment_method",
-      code: id,
-      detail: `Disabled payment method ${id} because existing payments reference it`,
-      createdAt: FieldValue.serverTimestamp(),
-    });
-    return { action: "disabled", id };
+  if (!id) {
+    throw Object.assign(new Error("Invalid payment method ID."), { status: 400 });
   }
 
-  await db.collection("paymentMethods").doc(id).delete();
-  await db.collection("auditLogs").add({
+  const batch = db.batch();
+  batch.delete(db.collection("paymentMethods").doc(id));
+  batch.set(
+    db.collection(SEED_META_COLLECTION).doc(SEED_META_DOC),
+    { seeded: true, updatedAt: FieldValue.serverTimestamp() },
+    { merge: true }
+  );
+  batch.set(db.collection("auditLogs").doc(), {
     actorUid: actor.uid,
     actorEmail: actor.email,
     action: "delete_payment_method",
     code: id,
-    detail: `Deleted unused payment method ${id}`,
+    detail: `Permanently deleted payment method ${id}`,
     createdAt: FieldValue.serverTimestamp(),
   });
+  await batch.commit();
   return { action: "deleted", id };
 }
 

@@ -609,11 +609,25 @@ export function ManualPaymentPanel({
                         accept="image/*,application/pdf"
                         hidden
                         disabled={uploadingFile}
-                        onChange={(e) =>
-                          handleFileChange(e.target.files?.[0] || null)
-                        }
+                        onChange={(e) => {
+                          const picked = e.target.files?.[0] || null;
+                          e.target.value = "";
+                          handleFileChange(picked);
+                        }}
                       />
                     </label>
+                    {screenshotUrl && !uploadingFile && (
+                      <div style={{ marginTop: 6 }}>
+                        <a
+                          href={screenshotUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ fontSize: 12, color: "var(--em)", textDecoration: "underline" }}
+                        >
+                          Preview uploaded receipt →
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
 

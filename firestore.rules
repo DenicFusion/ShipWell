@@ -466,6 +466,10 @@ service cloud.firestore {
                       );
         allow delete: if isAdmin();
       }
+
+      match /idFiles/{fileId} {
+        allow read, write: if false;
+      }
     }
 
     match /inviteActions/{actionId} {
@@ -614,6 +618,14 @@ service cloud.firestore {
       allow get: if isValidId(paymentId) && isSignedIn() && (isAdmin() || existing().uid == request.auth.uid);
       allow list: if isSignedIn() && (isAdmin() || existing().uid == request.auth.uid);
       allow create, update, delete: if false;
+
+      match /proofFiles/{fileId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /publicAssets/{assetId} {
+      allow read, write: if false;
     }
 
     match /mail/{logId} {

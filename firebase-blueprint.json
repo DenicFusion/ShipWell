@@ -323,6 +323,7 @@
         "stripe": { "type": "object" },
         "paystack": { "type": "object" },
         "routing": { "type": "object" },
+        "cloudinary": { "type": "object" },
         "updatedAt": { "type": "number" },
         "updatedBy": { "type": "string" }
       }
@@ -530,6 +531,18 @@
     "payments/{paymentId}": {
       "schema": { "$ref": "ManualPayment" },
       "description": "Server-managed manual & gateway payment attempts and proof review queue."
+    },
+    "payments/{paymentId}/proofFiles/{fileId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only fallback payment proof binaries served via signed API route."
+    },
+    "shipments/{code}/idFiles/{fileId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only fallback ID document binaries served via signed API route."
+    },
+    "publicAssets/{assetId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only payment method icon and QR code fallback image binaries."
     },
     "adminLoginAttempts/{attemptId}": {
       "schema": { "type": "object" },

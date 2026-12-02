@@ -248,8 +248,8 @@ export function PaymentMethodsManager() {
       );
       toast.success(
         res.action === "disabled"
-          ? `${m.name} disabled (referenced by existing payments)`
-          : `${m.name} deleted`
+          ? `${m.name} disabled`
+          : `${m.name} permanently deleted`
       );
       if (editing?.id === m.id) setEditing(null);
       await loadMethods();
@@ -498,7 +498,8 @@ export function PaymentMethodsManager() {
                       style={{ padding: "5px 8px", color: "#fb7185" }}
                       onClick={() => handleDeleteOrDisable(m)}
                       disabled={busy !== ""}
-                      aria-label="Delete or disable"
+                      aria-label="Delete permanently"
+                      title="Delete permanently"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

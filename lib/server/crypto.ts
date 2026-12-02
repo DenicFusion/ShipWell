@@ -93,7 +93,8 @@ export function validateSecretPrefix(
     | "stripeSecretKey"
     | "stripeWebhookSecret"
     | "paystackSecretKey"
-    | "paystackWebhookSecret",
+    | "paystackWebhookSecret"
+    | "cloudinaryApiSecret",
   value: string
 ): string | null {
   const v = value.trim();

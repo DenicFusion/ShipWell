@@ -50,6 +50,7 @@ import { notifyAdmins, removeAdminPushToken, saveAdminPushToken } from "./admin-
 import { registerAuthProxy } from "./auth-proxy.ts";
 import { registerAccountSetupRoutes } from "./account-setup.ts";
 import { registerMeDataRoutes } from "./me-data.ts";
+import { registerUploadRoutes } from "./cloudinary.ts";
 import {
   decodeEntities,
   downloadInboundAttachments,
@@ -345,6 +346,7 @@ export function createApiApp(): express.Express {
   registerWebmailRoutes(app, { handleServerError, getOrigin });
   registerAccountSetupRoutes(app, { handleServerError, getOrigin });
   registerMeDataRoutes(app, { handleServerError });
+  registerUploadRoutes(app, { handleServerError });
 
   // ── AUTHENTICATION BRANDED EMAILS (RESEND) ──
   app.post("/api/auth/send-verification", async (req, res) => {

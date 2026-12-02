@@ -114,6 +114,7 @@ export interface ResolvedSecrets {
   stripeWebhookSecret: string;
   paystackSecretKey: string;
   paystackWebhookSecret: string;
+  cloudinaryApiSecret: string;
 }
 
 interface EncryptedSecretsDoc {
@@ -128,8 +129,29 @@ interface EncryptedSecretsDoc {
   stripeWebhookSecret?: string;
   paystackSecretKey?: string;
   paystackWebhookSecret?: string;
+  cloudinaryApiSecret?: string;
   updatedAt?: unknown;
   updatedBy?: string;
+}
+
+function parseCloudinaryEnv(): {
+  cloudName: string;
+  apiKey: string;
+  apiSecret: string;
+} {
+  let cloudName = (process.env.CLOUDINARY_CLOUD_NAME || "").trim();
+  let apiKey = (process.env.CLOUDINARY_API_KEY || "").trim();
+  let apiSecret = (process.env.CLOUDINARY_API_SECRET || "").trim();
+  const rawUrl = (process.env.CLOUDINARY_URL || "").trim();
+  if (rawUrl && (!cloudName || !apiKey || !apiSecret)) {
+    const m = rawUrl.match(/^cloudinary:\/\/([^:]+):([^@]+)@([^/?#]+)/i);
+    if (m) {
+      if (!apiKey) apiKey = decodeURIComponent(m[1]).trim();
+      if (!apiSecret) apiSecret = decodeURIComponent(m[2]).trim();
+      if (!cloudName) cloudName = decodeURIComponent(m[3]).trim();
+    }
+  }
+  return { cloudName, apiKey, apiSecret };
 }
 
 interface CachedBundle {
@@ -150,6 +172,7 @@ function emptyMask(): SecretMask {
 }
 
 export function defaultPublicSettings(): AdminPaymentSettingsPublic {
+  const cldEnv = parseCloudinaryEnv();
   return {
     bachs: {
       environment: "sandbox",
@@ -211,6 +234,16 @@ export function defaultPublicSettings(): AdminPaymentSettingsPublic {
       enableBachsBooking: true,
       enablePayOnPickup: true,
     },
+    cloudinary: {
+      cloudName: cldEnv.cloudName,
+      apiKey: cldEnv.apiKey,
+      folderPrefix: (process.env.CLOUDINARY_FOLDER_PREFIX || "shipwell").trim() || "shipwell",
+      secrets: {
+        apiSecret: cldEnv.apiSecret
+          ? buildSecretMask(cldEnv.apiSecret, "env")
+          : emptyMask(),
+      },
+    },
     updatedAt: null,
     updatedBy: null,
     encryptionReady: isEncryptionKeyConfigured(),
@@ -218,6 +251,7 @@ export function defaultPublicSettings(): AdminPaymentSettingsPublic {
 }
 
 function defaultSecrets(): ResolvedSecrets {
+  const cldEnv = parseCloudinaryEnv();
   return {
     bachsSandboxKey: "",
     bachsLiveKey: "",
@@ -230,6 +264,7 @@ function defaultSecrets(): ResolvedSecrets {
     stripeWebhookSecret: "",
     paystackSecretKey: "",
     paystackWebhookSecret: "",
+    cloudinaryApiSecret: cldEnv.apiSecret,
   };
 }
 
@@ -327,6 +362,18 @@ export async function loadSettingsBundle(): Promise<{
           ...data.routing,
         };
       }
+      if (data.cloudinary && basePublic.cloudinary) {
+        basePublic.cloudinary = {
+          cloudName: data.cloudinary.cloudName || basePublic.cloudinary.cloudName,
+          apiKey: data.cloudinary.apiKey || basePublic.cloudinary.apiKey,
+          folderPrefix: data.cloudinary.folderPrefix || basePublic.cloudinary.folderPrefix || "shipwell",
+          secrets: {
+            apiSecret: data.cloudinary.secrets?.apiSecret?.configured
+              ? data.cloudinary.secrets.apiSecret
+              : basePublic.cloudinary.secrets.apiSecret,
+          },
+        };
+      }
       basePublic.updatedAt = data.updatedAt ?? null;
       basePublic.updatedBy = data.updatedBy ?? null;
     }
@@ -360,6 +407,10 @@ export async function loadSettingsBundle(): Promise<{
       baseSecrets.stripeWebhookSecret = decryptOrEmpty(enc.stripeWebhookSecret);
       baseSecrets.paystackSecretKey = decryptOrEmpty(enc.paystackSecretKey);
       baseSecrets.paystackWebhookSecret = decryptOrEmpty(enc.paystackWebhookSecret);
+      baseSecrets.cloudinaryApiSecret = maybe(
+        decryptOrEmpty(enc.cloudinaryApiSecret),
+        baseSecrets.cloudinaryApiSecret
+      );
     }
 
     basePublic.encryptionReady = isEncryptionKeyConfigured();
@@ -422,6 +473,12 @@ export interface SaveSettingsPayload {
     offerChoice?: boolean;
     enableBachsBooking?: boolean;
     enablePayOnPickup?: boolean;
+  };
+  cloudinary?: {
+    cloudName?: string;
+    apiKey?: string;
+    folderPrefix?: string;
+    apiSecret?: string;
   };
 }
 
@@ -537,6 +594,24 @@ export async function saveAdminSettings(
       encKey: "paystackWebhookSecret",
       applyMask: (m) => {
         current.paystack.secrets.webhookSecret = m;
+      },
+    },
+    {
+      field: "cloudinaryApiSecret",
+      raw: patch.cloudinary?.apiSecret,
+      label: "cloudinary.apiSecret",
+      encKey: "cloudinaryApiSecret",
+      applyMask: (m) => {
+        if (!current.cloudinary) {
+          current.cloudinary = {
+            cloudName: "",
+            apiKey: "",
+            folderPrefix: "shipwell",
+            secrets: { apiSecret: m },
+          };
+        } else {
+          current.cloudinary.secrets.apiSecret = m;
+        }
       },
     },
   ];
@@ -692,6 +767,30 @@ export async function saveAdminSettings(
     if (typeof patch.routing.enablePayOnPickup === "boolean") {
       current.routing.enablePayOnPickup = patch.routing.enablePayOnPickup;
       changedFields.push("routing.enablePayOnPickup");
+    }
+  }
+
+  if (patch.cloudinary) {
+    if (!current.cloudinary) {
+      current.cloudinary = {
+        cloudName: "",
+        apiKey: "",
+        folderPrefix: "shipwell",
+        secrets: { apiSecret: emptyMask() },
+      };
+    }
+    if (typeof patch.cloudinary.cloudName === "string") {
+      current.cloudinary.cloudName = patch.cloudinary.cloudName.trim();
+      changedFields.push("cloudinary.cloudName");
+    }
+    if (typeof patch.cloudinary.apiKey === "string") {
+      current.cloudinary.apiKey = patch.cloudinary.apiKey.trim();
+      changedFields.push("cloudinary.apiKey");
+    }
+    if (typeof patch.cloudinary.folderPrefix === "string") {
+      current.cloudinary.folderPrefix =
+        patch.cloudinary.folderPrefix.trim().replace(/[^a-zA-Z0-9_-]/g, "") || "shipwell";
+      changedFields.push("cloudinary.folderPrefix");
     }
   }
 
