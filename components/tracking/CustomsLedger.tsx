@@ -431,6 +431,9 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                 ? Math.max(0, Number(al.amount || 0) - Number(al.payment.amountPaid))
                 : 0;
 
+            const linkMode = al.payMode === "link" && Boolean(al.payLinkUrl);
+            const neg = al.negotiation;
+            const saved = neg ? Math.max(0, neg.originalAmount - al.amount) : 0;
             const existingManualPay = customsPayments[al.id];
             const eligibleCustomMethods = filterEligiblePaymentMethods({
               methods: allMethods,
@@ -456,6 +459,22 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                       {al.message}
                       {createdLabel ? ` · ${createdLabel}` : ""}
                     </small>
+                    {neg && (
+                      <small
+                        style={{
+                          color: "var(--em)",
+                          fontWeight: 600,
+                          display: "block",
+                          marginTop: 4,
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        Negotiated with {neg.with}:{" "}
+                        <s style={{ opacity: 0.7 }}>{formatUsd(neg.originalAmount, currency)}</s>{" "}
+                        → {formatUsd(al.amount, currency)}
+                        {saved > 0 ? ` · you save ${formatUsd(saved, currency)}` : ""}
+                      </small>
+                    )}
                     {isUnderpaid && underpaidMissing > 0 && (
                       <small style={{ color: "var(--rose-t)", fontWeight: 600 }}>
                         Underpaid by {formatUsd(underpaidMissing, currency)} — please pay the balance
@@ -485,7 +504,21 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                   )}
 
                   <div className="cl-acts">
+                    {canPay && linkMode && (
+                      <a
+                        href={al.payLinkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="sw-btn sw-btn-em"
+                        style={{ padding: "8px 14px", fontSize: 12.5, textDecoration: "none" }}
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        Pay {formatUsd(al.amount, currency)} now
+                      </a>
+                    )}
+
                     {canPay &&
+                      !linkMode &&
                       eligibleCustomMethods.map((m, idx) => {
                         const busy = payingKey === `${al.id}_${m.id}`;
                         return (
@@ -514,6 +547,7 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                       })}
 
                     {canPay &&
+                      !linkMode &&
                       extraGateways.map((gw) => {
                         const busy = payingKey === `${al.id}_${gw}`;
                         return (
@@ -548,6 +582,13 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                     )}
                   </div>
                 </div>
+
+                {linkMode && canPay && (
+                  <small style={{ color: "var(--muted)", fontSize: 12, lineHeight: 1.5 }}>
+                    After you pay, ShipWell confirms it (usually within a few hours) and your parcel is released.
+                    Keep your payment receipt.
+                  </small>
+                )}
 
                 {existingManualPay && !isPaid && (
                   <ManualPaymentPanel

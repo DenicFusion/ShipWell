@@ -27,6 +27,8 @@ import { useShipWell } from "@/components/providers/ShipWellProvider";
 import {
   adminAddCheckpoint,
   adminAddCustomsCharge,
+  adminNegotiateCharge,
+  adminMarkChargePaid,
   adminClearHold,
   adminResendReceiverInvite,
   adminSaveNextStop,
@@ -169,6 +171,19 @@ export default function AdminShipmentDetailPage() {
   const [chgHold, setChgHold] = useState(true);
   const [chgPlace, setChgPlace] = useState("");
   const [chgTo, setChgTo] = useState<AlertTarget>("receiver");
+  const [chgNegotiated, setChgNegotiated] = useState(false);
+  const [chgOriginal, setChgOriginal] = useState("");
+  const [chgNegWith, setChgNegWith] = useState("");
+  const [chgPayLink, setChgPayLink] = useState(false);
+  const [chgPayUrl, setChgPayUrl] = useState("");
+  const [negId, setNegId] = useState("");
+  const [negAmount, setNegAmount] = useState("");
+  const [negWith, setNegWith] = useState("");
+  const [negNote, setNegNote] = useState("");
+  const [negTo, setNegTo] = useState<AlertTarget>("receiver");
+  const [negLink, setNegLink] = useState(false);
+  const [negUrl, setNegUrl] = useState("");
+  const [paidConfirmId, setPaidConfirmId] = useState("");
 
   // Refund modal + re-auth password (supports customs charge or booking refund)
   const [refundTarget, setRefundTarget] = useState<ShipmentAlert | null>(null);
@@ -973,7 +988,7 @@ export default function AdminShipmentDetailPage() {
               <div className="ad-card">
                 <div className="ad-ch">
                   <b>4. Customs &amp; duty charges</b>
-                  <small>Add as many as needed · Bachs checkout</small>
+                  <small>Add as many as needed · negotiate or pay by link</small>
                 </div>
                 <div className="ad-cb">
                   {dutyList.length > 0 && (
@@ -1020,6 +1035,16 @@ export default function AdminShipmentDetailPage() {
                                     : ""}
                                 </small>
                                 <small className="mono">Ref: {refCode}</small>
+                                {al.negotiation && (
+                                  <small style={{ color: "var(--em)", fontWeight: 600 }}>
+                                    Negotiated with {al.negotiation.with}:{" "}
+                                    {formatUsd(al.negotiation.originalAmount, al.currency || "USD")} →{" "}
+                                    {formatUsd(al.negotiation.agreedAmount, al.currency || "USD")}
+                                  </small>
+                                )}
+                                {al.payMode === "link" && (
+                                  <small style={{ color: "var(--muted)" }}>Customer pays through your payment link</small>
+                                )}
                               </div>
                               <strong>
                                 {formatUsd(al.amount, al.currency || "USD")}
@@ -1056,6 +1081,52 @@ export default function AdminShipmentDetailPage() {
                                 >
                                   <Copy className="w-3 h-3" />
                                 </button>
+                                {!isPaid && !isRefunded && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="sw-btn sw-btn-ghost"
+                                      style={{ padding: "5px 9px", fontSize: 11.5 }}
+                                      onClick={() => {
+                                        setNegId(negId === al.id ? "" : al.id);
+                                        setNegAmount(String(al.amount || ""));
+                                        setNegWith(al.negotiation?.with || "");
+                                        setNegNote("");
+                                        setNegTo(al.to === "sender" ? "sender" : "receiver");
+                                        setNegLink(al.payMode === "link");
+                                        setNegUrl(al.payLinkUrl || "");
+                                      }}
+                                    >
+                                      Negotiate
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="sw-btn sw-btn-ghost"
+                                      style={{ padding: "5px 9px", fontSize: 11.5 }}
+                                      disabled={busyAction !== ""}
+                                      onClick={async () => {
+                                        if (paidConfirmId !== al.id) {
+                                          setPaidConfirmId(al.id);
+                                          toast("Tap Mark paid again to confirm the money has arrived.");
+                                          return;
+                                        }
+                                        setBusyAction("markpaid");
+                                        try {
+                                          await adminMarkChargePaid({ shipment, alert: al });
+                                          toast.success("Charge marked as paid. Customer notified.");
+                                          setPaidConfirmId("");
+                                          await loadDetail();
+                                        } catch (err) {
+                                          toast.error(err instanceof Error ? err.message : "Could not mark as paid.");
+                                        } finally {
+                                          setBusyAction("");
+                                        }
+                                      }}
+                                    >
+                                      {paidConfirmId === al.id ? "Confirm paid" : "Mark paid"}
+                                    </button>
+                                  </>
+                                )}
                                 {isPaid && al.payment?.paymentId && (
                                   <button
                                     type="button"
@@ -1076,6 +1147,87 @@ export default function AdminShipmentDetailPage() {
                           );
                         })}
                       </div>
+                      {negId && (() => {
+                        const al = dutyList.find((x) => x.id === negId);
+                        if (!al) return null;
+                        return (
+                          <form
+                            className="ad-form"
+                            style={{ marginBottom: 14, padding: 14, border: "1px solid var(--border)", borderRadius: 14 }}
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              const agreed = Number(negAmount);
+                              if (!Number.isFinite(agreed) || agreed <= 0) {
+                                toast.error("Enter the agreed amount above 0.");
+                                return;
+                              }
+                              setBusyAction("negotiate");
+                              try {
+                                await adminNegotiateCharge({
+                                  shipment,
+                                  alert: al,
+                                  agreedAmount: agreed,
+                                  withWho: negWith,
+                                  note: negNote,
+                                  to: negTo,
+                                  payMode: negLink ? "link" : "site",
+                                  payLinkUrl: negLink ? negUrl : "",
+                                });
+                                toast.success("Negotiation recorded. Customer notified.");
+                                setNegId("");
+                                await loadDetail();
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : "Could not record the negotiation.");
+                              } finally {
+                                setBusyAction("");
+                              }
+                            }}
+                          >
+                            <b style={{ fontSize: 13.5 }}>Record negotiation for {al.chargeType || "this charge"}</b>
+                            <div className="g2">
+                              <div className="fw">
+                                <label className="lbl">From (current amount)</label>
+                                <input className="field mono" value={formatUsd(al.negotiation?.originalAmount ?? al.amount, al.currency || "USD")} readOnly />
+                              </div>
+                              <div className="fw">
+                                <label className="lbl" htmlFor="neg-amt">To (agreed amount, USD)</label>
+                                <input id="neg-amt" className="field mono" type="number" step="0.01" min="0.50" value={negAmount} onChange={(e) => setNegAmount(e.target.value)} required />
+                              </div>
+                            </div>
+                            <div className="g2">
+                              <div className="fw">
+                                <label className="lbl" htmlFor="neg-with">Negotiated with</label>
+                                <input id="neg-with" className="field" value={negWith} onChange={(e) => setNegWith(e.target.value)} maxLength={160} placeholder="e.g. UK Border Force, Heathrow" required />
+                              </div>
+                              <div className="fw">
+                                <label className="lbl" htmlFor="neg-to">Who pays</label>
+                                <select id="neg-to" className="field" value={negTo} onChange={(e) => setNegTo(e.target.value as AlertTarget)}>
+                                  <option value="receiver">Receiver</option>
+                                  <option value="sender">Sender</option>
+                                </select>
+                              </div>
+                            </div>
+                            <div className="fw">
+                              <label className="lbl" htmlFor="neg-note">Note to customer (optional)</label>
+                              <input id="neg-note" className="field" value={negNote} onChange={(e) => setNegNote(e.target.value)} maxLength={400} placeholder="e.g. Reduced after we supplied the invoice" />
+                            </div>
+                            <label className="chk">
+                              <input type="checkbox" checked={negLink} onChange={(e) => setNegLink(e.target.checked)} />
+                              <span>Customer pays through my payment link</span>
+                            </label>
+                            {negLink && (
+                              <input className="field" type="url" inputMode="url" value={negUrl} onChange={(e) => setNegUrl(e.target.value)} placeholder="https://pay.example.com/your-link" required />
+                            )}
+                            <div style={{ display: "flex", gap: 8 }}>
+                              <button type="submit" disabled={busyAction !== ""} className="sw-btn sw-btn-em">
+                                {busyAction === "negotiate" ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                                Save and notify customer
+                              </button>
+                              <button type="button" className="sw-btn sw-btn-ghost" onClick={() => setNegId("")}>Cancel</button>
+                            </div>
+                          </form>
+                        );
+                      })()}
                     </>
                   )}
 
@@ -1099,11 +1251,18 @@ export default function AdminShipmentDetailPage() {
                           heldAt: chgPlace,
                           holdShipment: chgHold,
                           to: chgTo,
+                          originalAmount: chgNegotiated ? Number(chgOriginal) : undefined,
+                          negotiatedWith: chgNegotiated ? chgNegWith : undefined,
+                          payMode: chgPayLink ? "link" : "site",
+                          payLinkUrl: chgPayLink ? chgPayUrl : "",
                           actorUid: user.uid,
                           actorEmail: adminEmail,
                         });
                         setChgNote("");
                         setChgPlace("");
+                        setChgNegotiated(false);
+                        setChgOriginal("");
+                        setChgNegWith("");
                         toast.success(
                           `${chgType} ($${amt.toFixed(2)}) added & receiver notified`
                         );
@@ -1199,6 +1358,40 @@ export default function AdminShipmentDetailPage() {
                         />
                       </div>
                     </div>
+
+                    <label className="chk">
+                      <input
+                        type="checkbox"
+                        checked={chgNegotiated}
+                        onChange={(e) => setChgNegotiated(e.target.checked)}
+                      />
+                      <span>This amount was negotiated with customs</span>
+                    </label>
+                    {chgNegotiated && (
+                      <div className="g2">
+                        <div className="fw">
+                          <label className="lbl" htmlFor="chg-orig">From (first assessed, USD)</label>
+                          <input id="chg-orig" className="field mono" type="number" step="0.01" min="0.50" value={chgOriginal} onChange={(e) => setChgOriginal(e.target.value)} required />
+                          <small style={{ color: "var(--muted)" }}>The Amount above is the agreed (new) amount the customer pays.</small>
+                        </div>
+                        <div className="fw">
+                          <label className="lbl" htmlFor="chg-negwith">Negotiated with</label>
+                          <input id="chg-negwith" className="field" value={chgNegWith} onChange={(e) => setChgNegWith(e.target.value)} maxLength={160} placeholder="e.g. UK Border Force, Heathrow" required />
+                        </div>
+                      </div>
+                    )}
+
+                    <label className="chk">
+                      <input
+                        type="checkbox"
+                        checked={chgPayLink}
+                        onChange={(e) => setChgPayLink(e.target.checked)}
+                      />
+                      <span>Customer pays through my payment link (instead of the site checkout)</span>
+                    </label>
+                    {chgPayLink && (
+                      <input className="field" type="url" inputMode="url" value={chgPayUrl} onChange={(e) => setChgPayUrl(e.target.value)} placeholder="https://pay.example.com/your-link" required />
+                    )}
 
                     <label className="chk">
                       <input
