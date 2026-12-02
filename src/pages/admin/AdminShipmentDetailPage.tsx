@@ -1035,6 +1035,9 @@ export default function AdminShipmentDetailPage() {
                                     : ""}
                                 </small>
                                 <small className="mono">Ref: {refCode}</small>
+                                <small style={{ color: "var(--muted)" }}>
+                                  Billed to the {al.to === "sender" ? `sender (${shipment.senderEmail})` : `receiver (${shipment.receiverEmail})`}. Only that account sees the payment reminder.
+                                </small>
                                 {al.negotiation && (
                                   <small style={{ color: "var(--em)", fontWeight: 600 }}>
                                     Negotiated with {al.negotiation.with}:{" "}

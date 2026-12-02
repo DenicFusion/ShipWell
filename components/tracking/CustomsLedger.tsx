@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { auth, db } from "@/lib/firebase";
+import { useShipWell } from "@/components/providers/ShipWellProvider";
 import { apiFetch } from "@/lib/api-client";
 import { openBachsOverlay } from "@/lib/bachs-overlay";
 import {
@@ -50,6 +51,7 @@ export function CustomsLedger({
   viewerRole: "receiver" | "sender" | "admin" | "public";
   isAdmin: boolean;
 }) {
+  const { openAction } = useShipWell();
   const [searchParams] = useSearchParams();
   const paidQuery = searchParams.get("paid");
 
@@ -545,6 +547,18 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                           </button>
                         );
                       })}
+
+                    {canPay && !linkMode && eligibleCustomMethods.length === 0 && extraGateways.length === 0 && (
+                      <button
+                        type="button"
+                        className="sw-btn sw-btn-em"
+                        style={{ padding: "8px 14px", fontSize: 12.5 }}
+                        onClick={() => openAction(shipment, al)}
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        Pay {formatUsd(al.amount, currency)}
+                      </button>
+                    )}
 
                     {canPay &&
                       !linkMode &&

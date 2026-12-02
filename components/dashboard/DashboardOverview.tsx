@@ -318,7 +318,7 @@ export function DashboardOverview({
       )}
 
       {/* Attention Strip */}
-      {openAlerts.length > 0 && (
+      {openAlerts.filter((x) => x.alert.kind !== "duty").length > 0 && (() => { const others = openAlerts.filter((x) => x.alert.kind !== "duty"); return (
         <div className="dx-alert">
           <div className="ai">
             <span className="ic">
@@ -327,19 +327,19 @@ export function DashboardOverview({
           </div>
           <div className="t">
             <b>
-              {openAlerts.length === 1
+              {others.length === 1
                 ? "One thing needs your attention"
-                : `${openAlerts.length} things need your attention`}
+                : `${others.length} things need your attention`}
             </b>
             <small>
-              {openAlerts[0].alert.title} · {openAlerts[0].shipment.code}
+              {others[0].alert.title} · {others[0].shipment.code}
             </small>
           </div>
           <button
             type="button"
             className="sw-btn sw-btn-em"
             onClick={() =>
-              openAction(openAlerts[0].shipment, openAlerts[0].alert, async () => {
+              openAction(others[0].shipment, others[0].alert, async () => {
                 await refreshOpenAlerts();
               })
             }
@@ -347,7 +347,7 @@ export function DashboardOverview({
             Take action
           </button>
         </div>
-      )}
+      ); })()}
 
       {/* 4 Clickable Stat Cards */}
       <div className="dx-stats">

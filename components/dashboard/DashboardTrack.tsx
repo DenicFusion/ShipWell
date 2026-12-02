@@ -426,7 +426,7 @@ function FullTrackedContent({
         </div>
       )}
 
-      {openAlerts.map((al) => (
+      {openAlerts.filter((al) => al.kind !== "duty").map((al) => (
         <div key={al.id} className="dx-alert">
           <div className="ai">
             <span className="ic">{renderAlertIcon(al.kind)}</span>

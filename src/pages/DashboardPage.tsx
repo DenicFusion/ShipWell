@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
+import { DutyDueBanners } from "@/components/dashboard/DutyDueBanners";
 import { useShipWell } from "@/components/providers/ShipWellProvider";
 import {
   DashboardShell,
@@ -132,6 +133,8 @@ export default function DashboardPage({
           section !== "ship"
       )}
     >
+      {user && section !== "account" && <DutyDueBanners items={openAlerts} />}
+
       {user && section === "overview" && (
         <DashboardOverview
           user={user}
