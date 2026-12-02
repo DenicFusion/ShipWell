@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertTriangle, CreditCard } from "lucide-react";
+import { DueCountdown } from "@/components/DueCountdown";
 import { useShipWell } from "@/components/providers/ShipWellProvider";
 import { formatUsd, type ShipmentAlert, type ShipmentRecord } from "@/types/tracking";
 
@@ -59,8 +60,15 @@ export function DutyDueBanners({
               ) : alert.message ? (
                 <small style={{ display: "block", marginTop: 6, lineHeight: 1.55 }}>{alert.message}</small>
               ) : null}
+              {alert.dueAt ? (
+                <div style={{ marginTop: 6 }}>
+                  <DueCountdown dueAt={alert.dueAt} />
+                </div>
+              ) : null}
               <small style={{ display: "block", marginTop: 6, lineHeight: 1.55 }}>
-                {link
+                {alert.payMode === "manual"
+                  ? "Tap Pay to see the payment details, then upload your receipt. ShipWell confirms it"
+                  : link
                   ? "Pay through our secure payment link. ShipWell confirms your payment (usually within a few hours)"
                   : "Pay by card online, or choose a bank transfer or other method and upload your receipt. We confirm it for you"}
                 {held ? ", and your parcel is released as soon as it is confirmed." : "."}

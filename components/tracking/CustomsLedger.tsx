@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { auth, db } from "@/lib/firebase";
+import { DueCountdown } from "@/components/DueCountdown";
 import { useShipWell } from "@/components/providers/ShipWellProvider";
 import { apiFetch } from "@/lib/api-client";
 import { openBachsOverlay } from "@/lib/bachs-overlay";
@@ -434,6 +435,7 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                 : 0;
 
             const linkMode = al.payMode === "link" && Boolean(al.payLinkUrl);
+            const manualMode = al.payMode === "manual" && Boolean(al.payMethodId);
             const neg = al.negotiation;
             const saved = neg ? Math.max(0, neg.originalAmount - al.amount) : 0;
             const existingManualPay = customsPayments[al.id];
@@ -461,6 +463,11 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                       {al.message}
                       {createdLabel ? ` · ${createdLabel}` : ""}
                     </small>
+                    {!isPaid && al.dueAt ? (
+                      <span style={{ display: "block", marginTop: 4 }}>
+                        <DueCountdown dueAt={al.dueAt} compact />
+                      </span>
+                    ) : null}
                     {neg && (
                       <small
                         style={{
@@ -521,6 +528,7 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
 
                     {canPay &&
                       !linkMode &&
+                      !manualMode &&
                       eligibleCustomMethods.map((m, idx) => {
                         const busy = payingKey === `${al.id}_${m.id}`;
                         return (
@@ -548,7 +556,19 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                         );
                       })}
 
-                    {canPay && !linkMode && eligibleCustomMethods.length === 0 && extraGateways.length === 0 && (
+                    {canPay && manualMode && (
+                      <button
+                        type="button"
+                        className="sw-btn sw-btn-em"
+                        style={{ padding: "8px 14px", fontSize: 12.5 }}
+                        onClick={() => openAction(shipment, al)}
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        Pay {formatUsd(al.amount, currency)}
+                      </button>
+                    )}
+
+                    {canPay && !linkMode && !manualMode && eligibleCustomMethods.length === 0 && extraGateways.length === 0 && (
                       <button
                         type="button"
                         className="sw-btn sw-btn-em"
@@ -562,6 +582,7 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
 
                     {canPay &&
                       !linkMode &&
+                      !manualMode &&
                       extraGateways.map((gw) => {
                         const busy = payingKey === `${al.id}_${gw}`;
                         return (
