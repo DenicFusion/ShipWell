@@ -3155,8 +3155,9 @@ async function shipmentHasCustoms(
 export async function adminShipmentUpdate(params: {
   actor: VerifiedServerUser;
   code: string;
-  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop";
+  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid";
   data: Record<string, any>;
+  origin?: string;
 }): Promise<{ ok: boolean; alertId?: string; allowedStages?: string[] }> {
   const code = String(params.code || "").trim().toUpperCase();
   if (!isValidTrackingCode(code)) throw new Error("Valid tracking code is required.");
@@ -3239,6 +3240,134 @@ export async function adminShipmentUpdate(params: {
     return { ok: true };
   }
 
+  const cleanLink = (raw: unknown): string => {
+    const v = String(raw || "").trim();
+    if (!v) return "";
+    if (!/^https:\/\/[^\s]+$/i.test(v) || v.length > 800) {
+      throw new Error("Enter a valid payment link that starts with https://");
+    }
+    return v;
+  };
+
+  if (params.action === "negotiate_charge") {
+    const alertId = String(d.alertId || "").trim();
+    const agreed = Number(Number(d.agreedAmount).toFixed(2));
+    const withWho = String(d.withWho || "").trim().slice(0, 160);
+    const nnote = String(d.note || "").trim().slice(0, 400);
+    if (!alertId) throw new Error("Choose the charge to update.");
+    if (!Number.isFinite(agreed) || agreed <= 0) throw new Error("Enter the agreed amount above 0.");
+    if (!withWho) throw new Error("Enter who it was negotiated with (e.g. the customs office).");
+    const alertRef = shipRef.collection("alerts").doc(alertId);
+    const aSnap = await alertRef.get();
+    if (!aSnap.exists) throw new Error("Charge not found.");
+    const al = aSnap.data() as ShipmentAlert;
+    if (al.status === "resolved" || al.payment?.status === "paid") {
+      throw new Error("This charge is already paid, so it cannot be renegotiated.");
+    }
+    const before = Number(al.amount || 0);
+    const original = Number(al.negotiation?.originalAmount ?? before);
+    if (Math.abs(agreed - before) < 0.005 && !d.to && !d.payMode) throw new Error("The agreed amount is the same as the current amount.");
+    const chargeName = String(al.chargeType || "Customs charge");
+    const to = d.to === "sender" ? "sender" : d.to === "receiver" ? "receiver" : al.to;
+    const link = cleanLink(d.payLinkUrl);
+    const payMode = d.payMode === "link" && link ? "link" : "site";
+    const prevPay = (al.payment || {}) as Record<string, unknown>;
+    const evLabel = `${chargeName} negotiated: $${before.toFixed(2)} → $${agreed.toFixed(2)}`;
+    const evNote = `Agreed with ${withWho}.${nnote ? ` ${nnote}` : ""}`;
+    const cur = String(al.currency || "USD");
+    const batch = db.batch();
+    batch.update(alertRef, {
+      amount: agreed,
+      to,
+      title: `${chargeName} ($${agreed.toFixed(2)})`,
+      negotiation: { originalAmount: original, agreedAmount: agreed, with: withWho, ...(nnote ? { note: nnote } : {}), at: now, by: actor.email },
+      payMode,
+      payLinkUrl: payMode === "link" ? link : FieldValue.delete(),
+      payment: { ...prevPay, status: "unpaid", checkoutId: null, checkoutUrl: null, lastError: null },
+    });
+    batch.set(shipRef.collection("events").doc(), {
+      stage: status, label: evLabel,
+      loc: String(shipment.hold?.location || "") || `${shipment.receiver?.city || ""}, ${shipment.receiver?.country || ""}`,
+      note: evNote, kind: "action", ts: now, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    if (shipment.hold?.alertId === alertId) {
+      batch.update(shipRef, {
+        "hold.reason": `${chargeName} due ($${agreed.toFixed(2)} ${cur})`,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    batch.set(teaserRef, { latestEvent: { label: evLabel, loc: String(shipment.hold?.location || "") || `${shipment.receiver?.city || ""}`, ts: now }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    await batch.commit();
+    await audit("negotiate_charge", `${chargeName} $${before.toFixed(2)} -> $${agreed.toFixed(2)} with ${withWho}`);
+    return { ok: true, alertId };
+  }
+
+  if (params.action === "mark_charge_paid") {
+    const alertId = String(d.alertId || "").trim();
+    const pnote = String(d.note || "").trim().slice(0, 300);
+    if (!alertId) throw new Error("Choose the charge to mark as paid.");
+    const alertRef = shipRef.collection("alerts").doc(alertId);
+    const aSnap = await alertRef.get();
+    if (!aSnap.exists) throw new Error("Charge not found.");
+    const al = aSnap.data() as ShipmentAlert;
+    if (al.status === "resolved" || al.payment?.status === "paid") throw new Error("This charge is already marked as paid.");
+    const amt = Number(al.amount || 0);
+    const cur = String(al.currency || "USD");
+    const chargeName = String(al.chargeType || al.title || "Customs charge");
+    const ref = al.payment?.reference || `chg_${code}_${alertId}`;
+    await alertRef.update({
+      status: "resolved",
+      resolvedAt: FieldValue.serverTimestamp(),
+      response: `Marked as paid by ${actor.email}${pnote ? `: ${pnote}` : ""}`,
+      payment: {
+        ...(al.payment || {}),
+        provider: "manual",
+        status: "paid",
+        amountPaid: amt,
+        currency: cur,
+        paidAt: now,
+        reference: ref,
+        lastError: null,
+      },
+    });
+    await shipRef.collection("events").add({
+      stage: shipment.status,
+      label: `${chargeName} paid (${formatUsd(amt, cur)})`,
+      loc: shipment.nextStop?.loc || `${shipment.receiver?.city || "Destination"} Customs`,
+      note: `Payment confirmed by ShipWell.${pnote ? ` ${pnote}` : ""}`,
+      kind: "info", ts: now, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    const { holdReleased, remainingCount } = await reconcileShipmentHoldAfterResolution(db, code, {
+      actorLabel: actor.email,
+      baseUrl: params.origin,
+      resolvedAlertId: alertId,
+    });
+    const payTo = al.to === "sender" ? shipment.senderEmail : shipment.receiverEmail;
+    const payName = al.to === "sender" ? shipment.sender?.name : shipment.receiver?.name;
+    if (payTo) {
+      try {
+        await dispatchTransactionalEmail(
+          payTo,
+          buildChargePaidEmail({
+            baseUrl: params.origin,
+            trackingCode: code,
+            recipientName: payName || "Customer",
+            chargeType: chargeName,
+            amountFormatted: formatUsd(amt, cur),
+            paymentId: ref,
+            holdReleased,
+            remainingCount,
+          }),
+          { template: "charge_paid", category: "payments", code, createdBy: actor.email }
+        );
+      } catch {
+        /* the payment is recorded; the receipt email is best-effort */
+      }
+    }
+    await audit("mark_charge_paid", `${chargeName} ${formatUsd(amt, cur)}`);
+    return { ok: true, alertId };
+  }
+
   // add_customs_charge
   const amount = Number(Number(d.amount).toFixed(2));
   if (!Number.isFinite(amount) || amount <= 0) throw new Error("Enter an amount greater than 0.");
@@ -3251,8 +3380,15 @@ export async function adminShipmentUpdate(params: {
   const hold = Boolean(d.holdShipment);
   const note = String(d.note || "").trim().slice(0, 400) || `${chargeType} assessed by customs clearance`;
   const alertId = `chg_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const origAmt = Number(Number(d.originalAmount).toFixed(2));
+  const negWith = String(d.negotiatedWith || "").trim().slice(0, 160);
+  const negotiated = Number.isFinite(origAmt) && origAmt > amount && Boolean(negWith);
+  const addLink = cleanLink(d.payLinkUrl);
+  const addPayMode = d.payMode === "link" && addLink ? "link" : "site";
   const nextStage = status === "In Transit" || status === "At Hub" ? "Customs" : status;
-  const evLabel = `${chargeType} added ($${amount.toFixed(2)})`;
+  const evLabel = negotiated
+    ? `${chargeType} added after negotiation ($${origAmt.toFixed(2)} → $${amount.toFixed(2)})`
+    : `${chargeType} added ($${amount.toFixed(2)})`;
   const heldAt = String(d.heldAt || "").trim().slice(0, 160);
   const evLoc = heldAt || `${shipment.receiver?.city || ""}, ${shipment.receiver?.country || ""}`;
   const batch = db.batch();
@@ -3260,6 +3396,11 @@ export async function adminShipmentUpdate(params: {
     to, kind: "duty", chargeType, currency, holdShipment: hold, heldAt,
     title: `${chargeType} ($${amount.toFixed(2)})`,
     message: note, amount, status: "open",
+    payMode: addPayMode,
+    ...(addPayMode === "link" ? { payLinkUrl: addLink } : {}),
+    ...(negotiated
+      ? { negotiation: { originalAmount: origAmt, agreedAmount: amount, with: negWith, note, at: now, by: actor.email } }
+      : {}),
     payment: { provider: "bachs", environment: "sandbox", status: "unpaid", currency, events: [] },
     createdAt: FieldValue.serverTimestamp(),
   });

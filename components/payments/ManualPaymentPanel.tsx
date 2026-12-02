@@ -515,6 +515,18 @@ export function ManualPaymentPanel({
               </div>
             )}
 
+            {payment.payLinkUrl && payment.status === "awaiting_payment" && (
+              <a
+                href={payment.payLinkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sw-btn sw-btn-em"
+                style={{ display: "inline-flex", justifyContent: "center", marginBottom: 14, width: "100%", textDecoration: "none" }}
+              >
+                Pay now
+              </a>
+            )}
+
             {!showProofForm ? (
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <button

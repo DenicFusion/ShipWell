@@ -837,6 +837,21 @@ export function PaymentMethodsManager() {
 
               {/* INSTRUCTIONS */}
               <div className="fw">
+                  <label className="lbl" htmlFor="pm-link">
+                    Payment link (optional, shows a "Pay now" button)
+                  </label>
+                  <input
+                    id="pm-link"
+                    className="field"
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://pay.example.com/your-link"
+                    value={editing.payLinkUrl || ""}
+                    onChange={(e) => setEditing({ ...editing, payLinkUrl: e.target.value })}
+                  />
+                </div>
+
+                <div className="fw">
                 <div className="flex items-center justify-between flex-wrap gap-2 mb-1.5">
                   <label className="lbl mb-0" htmlFor="pm-inst">
                     Payment instructions

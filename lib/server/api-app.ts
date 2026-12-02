@@ -1126,13 +1126,15 @@ export function createApiApp(): express.Express {
       }
       const body = (req.body || {}) as {
         code?: string;
-        action?: "add_checkpoint" | "add_customs_charge" | "save_next_stop";
+        action?: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid";
         data?: Record<string, unknown>;
       };
       if (
         body.action !== "add_checkpoint" &&
         body.action !== "add_customs_charge" &&
-        body.action !== "save_next_stop"
+        body.action !== "save_next_stop" &&
+        body.action !== "negotiate_charge" &&
+        body.action !== "mark_charge_paid"
       ) {
         res.status(400).json({ error: "Unknown action." });
         return;
@@ -1142,10 +1144,11 @@ export function createApiApp(): express.Express {
         code: String(body.code || ""),
         action: body.action,
         data: body.data || {},
+        origin: getOrigin(req),
       });
       res.json(result);
     } catch (err) {
-      if (err instanceof Error && /^(Enter|Customs|From|This parcel|Shipment not found|Valid)/.test(err.message)) {
+      if (err instanceof Error && /^(Enter|Customs|From|This parcel|Shipment not found|Valid|Choose|Charge|The agreed)/.test(err.message)) {
         res.status(400).json({ error: err.message });
         return;
       }

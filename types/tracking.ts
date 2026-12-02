@@ -143,8 +143,23 @@ export interface TrackingEvent {
   createdAt?: unknown;
 }
 
+export interface ChargeNegotiation {
+  originalAmount: number;
+  agreedAmount: number;
+  /** Who it was negotiated with, e.g. "UK Border Force, Heathrow". */
+  with: string;
+  note?: string;
+  at: number;
+  by?: string;
+}
+
 export interface ShipmentAlert {
   id: string;
+  /** Set when customs and ShipWell agreed a lower (or different) amount than first assessed. */
+  negotiation?: ChargeNegotiation | null;
+  /** "link" = the customer pays through payLinkUrl instead of the site's own checkout. */
+  payMode?: "site" | "link";
+  payLinkUrl?: string;
   to: AlertTarget;
   kind: AlertKind;
   chargeType?: ChargeType | string | null;
@@ -289,6 +304,8 @@ export interface PaymentMethodRecord {
   instructions: string;
   iconUrl?: string;
   qrUrl?: string;
+  /** Optional external payment link: shows a "Pay now" button on the payment screen. */
+  payLinkUrl?: string;
   fee: PaymentMethodFee;
   rules: PaymentMethodRules;
   proof: PaymentMethodProofSettings;
@@ -346,6 +363,7 @@ export interface ManualPaymentRecord {
   detailsSnapshot: PaymentMethodDetailRow[];
   instructionsSnapshot: string;
   qrUrlSnapshot?: string;
+  payLinkUrl?: string;
   proofConfig?: PaymentMethodProofSettings;
   status: ManualPaymentStatus;
   expiresAt: number;

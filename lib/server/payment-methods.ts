@@ -126,6 +126,9 @@ function normalizeMethodInput(
     instructions: String(raw.instructions || "").trim().slice(0, 1200),
     ...(raw.iconUrl ? { iconUrl: String(raw.iconUrl).trim().slice(0, 600) } : {}),
     ...(raw.qrUrl ? { qrUrl: String(raw.qrUrl).trim().slice(0, 600) } : {}),
+    ...(/^https:\/\/[^\s]+$/i.test(String(raw.payLinkUrl || "").trim())
+      ? { payLinkUrl: String(raw.payLinkUrl).trim().slice(0, 800) }
+      : {}),
     fee: {
       mode:
         raw.fee?.mode === "fixed" || raw.fee?.mode === "percent"
@@ -424,6 +427,7 @@ export async function createManualPaymentRecord(params: {
     detailsSnapshot: method.details || [],
     instructionsSnapshot: formattedInstructions,
     ...(method.qrUrl ? { qrUrlSnapshot: method.qrUrl } : {}),
+    ...(method.payLinkUrl ? { payLinkUrl: method.payLinkUrl } : {}),
     proofConfig: method.proof,
     status: "awaiting_payment",
     expiresAt,

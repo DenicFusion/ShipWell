@@ -942,7 +942,7 @@ export async function adminFlagShipmentItem(params: {
 
 async function postShipmentUpdate(
   code: string,
-  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop",
+  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid",
   data: Record<string, unknown>
 ): Promise<{ ok: boolean; alertId?: string }> {
   const headers = await getAuthHeaders();
@@ -1247,6 +1247,10 @@ export async function adminAddCustomsCharge(params: {
   heldAt?: string;
   holdShipment: boolean;
   to?: AlertTarget;
+  originalAmount?: number;
+  negotiatedWith?: string;
+  payMode?: "site" | "link";
+  payLinkUrl?: string;
   actorUid: string;
   actorEmail: string;
 }): Promise<string> {
@@ -1275,8 +1279,16 @@ export async function adminAddCustomsCharge(params: {
     heldAt: (params.heldAt || "").trim(),
     holdShipment: Boolean(holdShipment),
     to,
+    originalAmount: params.originalAmount,
+    negotiatedWith: params.negotiatedWith,
+    payMode: params.payMode,
+    payLinkUrl: params.payLinkUrl,
   });
   const alertId = result.alertId || "";
+  const negotiatedNote =
+    params.originalAmount && params.originalAmount > cleanAmount && params.negotiatedWith
+      ? ` The amount was negotiated with ${params.negotiatedWith}: reduced from $${Number(params.originalAmount).toFixed(2)} to $${cleanAmount.toFixed(2)}.`
+      : "";
   {
     const targetEmail =
       to === "sender" ? shipment.senderEmail : shipment.receiverEmail;
@@ -1297,14 +1309,70 @@ export async function adminAddCustomsCharge(params: {
         updateType: "action_required",
         headline: `${chargeType} due ($${cleanAmount.toFixed(2)})`,
         details: params.heldAt?.trim()
-          ? `${cleanNote} Your parcel is being held at: ${params.heldAt.trim()}.`
-          : cleanNote,
+          ? `${cleanNote}${negotiatedNote} Your parcel is being held at: ${params.heldAt.trim()}.`
+          : `${cleanNote}${negotiatedNote}`,
         hasAccount,
       }),
     }).catch(() => null);
 
   }
   return alertId;
+}
+
+/** Records a customs negotiation on an unpaid charge: from the old amount to the agreed one, and tells the customer. */
+export async function adminNegotiateCharge(params: {
+  shipment: ShipmentRecord;
+  alert: ShipmentAlert;
+  agreedAmount: number;
+  withWho: string;
+  note?: string;
+  to?: AlertTarget;
+  payMode?: "site" | "link";
+  payLinkUrl?: string;
+}): Promise<void> {
+  const { shipment, alert } = params;
+  const agreed = Number(Number(params.agreedAmount).toFixed(2));
+  const before = Number(alert.amount || 0);
+  await postShipmentUpdate(shipment.code, "negotiate_charge", {
+    alertId: alert.id,
+    agreedAmount: agreed,
+    withWho: params.withWho,
+    note: params.note || "",
+    to: params.to,
+    payMode: params.payMode,
+    payLinkUrl: params.payLinkUrl,
+  });
+  const to = params.to || alert.to;
+  const targetEmail = to === "sender" ? shipment.senderEmail : shipment.receiverEmail;
+  const targetName = to === "sender" ? shipment.sender.name : shipment.receiver.name;
+  const hasAccount = to === "sender" ? true : await checkAccountExists(targetEmail);
+  const chargeName = String(alert.chargeType || "Customs charge");
+  const headers = await getAuthHeaders();
+  await fetch("/api/shipments/notify", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      code: shipment.code,
+      toEmail: targetEmail,
+      recipientName: targetName,
+      senderFullName: shipment.sender.name,
+      updateType: "action_required",
+      headline: `${chargeName} updated: $${before.toFixed(2)} → $${agreed.toFixed(2)}`,
+      details: `The ${chargeName.toLowerCase()} was negotiated with ${params.withWho}. The amount to pay is now $${agreed.toFixed(2)}.${params.note ? ` ${params.note}` : ""}`,
+      hasAccount,
+    }),
+  }).catch(() => null);
+}
+
+export async function adminMarkChargePaid(params: {
+  shipment: ShipmentRecord;
+  alert: ShipmentAlert;
+  note?: string;
+}): Promise<void> {
+  await postShipmentUpdate(params.shipment.code, "mark_charge_paid", {
+    alertId: params.alert.id,
+    note: params.note || "",
+  });
 }
 
 export async function adminUndoLastEvent(params: {

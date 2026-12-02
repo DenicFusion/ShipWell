@@ -527,6 +527,30 @@ export function ActionModal({
 
             {error && <div className="au-err">{error}</div>}
 
+            {alert.kind === "duty" && alert.negotiation && (
+              <div className="tk-hold g" style={{ marginBottom: 12 }}>
+                <div>
+                  <b>
+                    Negotiated with {alert.negotiation.with}: {formatMoney(alert.negotiation.originalAmount)} →{" "}
+                    {formatMoney(alert.amount || 0)}
+                  </b>
+                  {alert.negotiation.note ? <small>{alert.negotiation.note}</small> : null}
+                </div>
+              </div>
+            )}
+
+            {alert.kind === "duty" && alert.payMode === "link" && alert.payLinkUrl ? (
+              <a
+                href={alert.payLinkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sw-btn sw-btn-em sw-btn-lg sw-btn-block"
+                style={{ textDecoration: "none", justifyContent: "center" }}
+              >
+                <CreditCard className="w-4 h-4" />
+                Pay {formatMoney(alert.amount || 0)} now
+              </a>
+            ) : (
             <button
               type="submit"
               disabled={busy}
@@ -545,6 +569,7 @@ export function ActionModal({
                   : `Continue with ${selectedDutyMethod.name}`
                 : "Submit & Continue"}
             </button>
+            )}
           </form>
         )}
       </div>
