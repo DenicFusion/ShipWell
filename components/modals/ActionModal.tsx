@@ -320,7 +320,7 @@ export function ActionModal({
   return (
     <div className="md" role="dialog" aria-modal="true">
       <div className="md-b" onClick={onClose} />
-      <div className="md-c">
+      <div className={`md-c${alert.kind === "duty" ? (activeManualPayment ? " pay pay-wide" : " pay") : ""}`}>
         <button className="md-x" onClick={onClose} aria-label="Close">
           <X className="w-4 h-4" />
         </button>
