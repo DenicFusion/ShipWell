@@ -158,8 +158,12 @@ export interface ShipmentAlert {
   /** Set when customs and ShipWell agreed a lower (or different) amount than first assessed. */
   negotiation?: ChargeNegotiation | null;
   /** "link" = the customer pays through payLinkUrl instead of the site's own checkout. */
-  payMode?: "site" | "link";
+  payMode?: "site" | "link" | "manual";
   payLinkUrl?: string;
+  /** For payMode "manual": the admin-chosen manual payment method (bank transfer etc.). */
+  payMethodId?: string;
+  /** Deadline set by admin; shown to the customer as a live countdown. */
+  dueAt?: number;
   to: AlertTarget;
   kind: AlertKind;
   chargeType?: ChargeType | string | null;

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { FileText, Loader2, Paperclip, X } from "lucide-react";
+import { Download, Eye, FileText, Loader2, Paperclip, X } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   ACCEPT,
@@ -25,16 +25,43 @@ const box: React.CSSProperties = {
   textAlign: "left",
 };
 
+function guessType(a: AttachmentMeta): string {
+  if (a.type && a.type !== "application/octet-stream") return a.type;
+  const ext = a.name.split(".").pop()?.toLowerCase() || "";
+  const map: Record<string, string> = {
+    jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif",
+    pdf: "application/pdf", txt: "text/plain",
+  };
+  return map[ext] || a.type || "application/octet-stream";
+}
+
+const smallBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  padding: "7px 12px",
+  borderRadius: 10,
+  border: "1px solid var(--border)",
+  background: "var(--card2)",
+  color: "var(--text)",
+  fontSize: 12.5,
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
 function Item({ threadId, a }: { threadId: string; a: AttachmentMeta }) {
   const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-  const isImg = /^image\/(jpeg|png|webp|gif)$/.test(a.type);
+  const [busy, setBusy] = useState("");
+  const [zoom, setZoom] = useState(false);
+  const type = guessType(a);
+  const isImg = /^image\/(jpeg|png|webp|gif)$/.test(type);
+  const canPreview = isImg || type === "application/pdf" || type === "text/plain";
 
   useEffect(() => {
     if (!isImg) return;
     let alive = true;
     let obj = "";
-    fetchAttachmentUrl(threadId, a.id)
+    fetchAttachmentUrl(threadId, a.id, type)
       .then((u) => {
         obj = u;
         if (alive) setUrl(u);
@@ -44,44 +71,114 @@ function Item({ threadId, a }: { threadId: string; a: AttachmentMeta }) {
       alive = false;
       if (obj) URL.revokeObjectURL(obj);
     };
-  }, [threadId, a.id, isImg]);
+  }, [threadId, a.id, isImg, type]);
 
-  const open = async () => {
-    setBusy(true);
+  const click = (href: string, download?: string) => {
+    const link = document.createElement("a");
+    link.href = href;
+    if (download) link.download = download;
+    else link.target = "_blank";
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const run = async (kind: "preview" | "download") => {
+    setBusy(kind);
     try {
-      const u = url || (await fetchAttachmentUrl(threadId, a.id));
-      const link = document.createElement("a");
-      link.href = u;
-      if (isImg) link.target = "_blank";
-      else link.download = a.name;
-      link.rel = "noopener";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      if (kind === "preview" && isImg) {
+        if (!url) setUrl(await fetchAttachmentUrl(threadId, a.id, type));
+        setZoom(true);
+        return;
+      }
+      const u = kind === "download" && url ? url : await fetchAttachmentUrl(threadId, a.id, type);
+      if (kind === "download") click(u, a.name);
+      else click(u);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not open this file.");
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   };
 
-  if (isImg) {
-    return (
-      <button type="button" onClick={open} style={{ ...box, padding: 0, overflow: "hidden", width: 150, height: 110, justifyContent: "center" }} aria-label={a.name}>
-        {url ? (
-          <img src={url} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-        ) : (
-          <Loader2 className="w-4 h-4 animate-spin" />
-        )}
-      </button>
-    );
-  }
   return (
-    <button type="button" onClick={open} style={box}>
-      {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{a.name}</span>
-      <small style={{ color: "var(--muted)" }}>{fmtSize(a.size)}</small>
-    </button>
+    <div
+      style={{
+        display: "flex",
+        gap: 10,
+        alignItems: "center",
+        flexWrap: "wrap",
+        maxWidth: "100%",
+        padding: 10,
+        borderRadius: 14,
+        border: "1px solid var(--border)",
+        background: "var(--card2)",
+      }}
+    >
+      <div
+        style={{
+          width: 64,
+          height: 64,
+          borderRadius: 10,
+          overflow: "hidden",
+          flex: "0 0 auto",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "var(--card)",
+        }}
+      >
+        {isImg ? (
+          url ? <img src={url} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Loader2 className="w-4 h-4 animate-spin" />
+        ) : (
+          <FileText className="w-6 h-6" />
+        )}
+      </div>
+      <div style={{ minWidth: 0, flex: "1 1 140px" }}>
+        <div style={{ fontSize: 13, fontWeight: 600, overflowWrap: "anywhere" }}>{a.name}</div>
+        <small style={{ color: "var(--muted)" }}>{fmtSize(a.size)}</small>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          {canPreview && (
+            <button type="button" style={smallBtn} onClick={() => run("preview")} disabled={busy !== ""}>
+              {busy === "preview" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
+              Preview
+            </button>
+          )}
+          <button type="button" style={smallBtn} onClick={() => run("download")} disabled={busy !== ""}>
+            {busy === "download" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            Download
+          </button>
+        </div>
+      </div>
+      {zoom && url && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setZoom(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(0,0,0,.88)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <img src={url} alt={a.name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", borderRadius: 8 }} />
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => setZoom(false)}
+            style={{ ...smallBtn, position: "absolute", top: 14, right: 14 }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

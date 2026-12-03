@@ -6,6 +6,7 @@ import {
   Check,
   Clock,
   Copy,
+  Download,
   CreditCard,
   ExternalLink,
   FileText,
@@ -22,6 +23,7 @@ import toast from "react-hot-toast";
 import { auth } from "@/lib/firebase";
 import { apiFetch } from "@/lib/api-client";
 import { adminPath } from "@/lib/host";
+import { openUploadedFile, downloadUploadedFile } from "@/lib/open-file";
 import { formatDateTime, formatMoney } from "@/lib/quote-engine";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useShipWell } from "@/components/providers/ShipWellProvider";
@@ -583,14 +585,31 @@ export default function AdminPaymentsPage() {
                           </div>
                         )}
                         {selected.proof.screenshotUrl && (
+                          <button
+                            type="button"
+                            className="sw-btn sw-btn-ghost"
+                            onClick={() =>
+                              void downloadUploadedFile(
+                                selected.proof?.screenshotUrl || "",
+                                selected.proof?.screenshotName || `proof-${selected.reference}`
+                              )
+                            }
+                          >
+                            <Download className="w-4 h-4" />
+                            Download proof
+                          </button>
+                        )}
+                        {selected.proof.screenshotUrl && (
                           <div style={{ marginTop: 4 }}>
                             {selected.proof.screenshotName?.toLowerCase().endsWith(".pdf") ||
                             /\.pdf(\?|$)/i.test(selected.proof.screenshotUrl) ||
                             selected.proof.screenshotUrl.includes("/raw/upload/") ? (
                               <a
                                 href={selected.proof.screenshotUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  void openUploadedFile(selected.proof?.screenshotUrl || "");
+                                }}
                                 className="sw-btn sw-btn-ghost"
                               >
                                 <FileText className="w-4 h-4" />

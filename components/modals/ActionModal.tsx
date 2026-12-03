@@ -1,5 +1,6 @@
 "use client";
 
+import { DueCountdown } from "@/components/DueCountdown";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -144,6 +145,9 @@ export function ActionModal({
     };
   }, [alert.kind, alert.amount, alert.to, alert.id, shipment.code, shipment.sender.country, shipment.receiver.country]);
 
+  const linkMode = alert.kind === "duty" && alert.payMode === "link" && Boolean(alert.payLinkUrl);
+  const manualMode = alert.kind === "duty" && alert.payMode === "manual" && Boolean(alert.payMethodId);
+
   const dutyBreakdown = useMemo(() => {
     const total = Number(alert.amount || 0);
     const vat = Math.round(total * 0.25 * 100) / 100;
@@ -184,8 +188,8 @@ export function ActionModal({
           body: JSON.stringify({
             code: shipment.code,
             alertId: alert.id,
-            paymentMethodId: selectedDutyMethod?.id || undefined,
-            gateway: selectedDutyMethod?.gateway || undefined,
+            paymentMethodId: manualMode ? alert.payMethodId : selectedDutyMethod?.id || undefined,
+            gateway: manualMode ? undefined : selectedDutyMethod?.gateway || undefined,
           }),
           step: "action_customs_checkout",
         });
@@ -316,7 +320,7 @@ export function ActionModal({
   return (
     <div className="md" role="dialog" aria-modal="true">
       <div className="md-b" onClick={onClose} />
-      <div className="md-c">
+      <div className={`md-c${alert.kind === "duty" ? (activeManualPayment ? " pay pay-wide" : " pay") : ""}`}>
         <button className="md-x" onClick={onClose} aria-label="Close">
           <X className="w-4 h-4" />
         </button>
@@ -390,7 +394,7 @@ export function ActionModal({
                   </div>
                 </div>
 
-                {dutyMethods.length > 0 && (
+                {!linkMode && !manualMode && dutyMethods.length > 1 && (
                   <div className="fw" style={{ marginBottom: 4 }}>
                     <label className="lbl" htmlFor="act-duty-method">
                       Payment method
@@ -410,11 +414,21 @@ export function ActionModal({
                   </div>
                 )}
 
+                {alert.dueAt ? (
+                  <div style={{ marginTop: 2 }}>
+                    <DueCountdown dueAt={alert.dueAt} />
+                  </div>
+                ) : null}
+
                 <p style={{ fontSize: 12.5, color: "var(--muted)", lineHeight: 1.55 }}>
-                  {selectedDutyMethod?.type === "automatic" || !selectedDutyMethod
-                    ? "You will be redirected to secure hosted checkout. ShipWell never stores card numbers, and your parcel hold clears automatically once payment settles."
-                    : selectedDutyMethod.subtitle ||
-                      "Next you will see payment transfer details and proof upload instructions."}
+                  {linkMode
+                    ? "You will pay through a secure payment link. ShipWell confirms your payment (usually within a few hours) and your parcel is released."
+                    : manualMode
+                      ? "Next you will see the payment details. Pay, then upload your receipt and ShipWell confirms it."
+                      : selectedDutyMethod?.type === "automatic" || !selectedDutyMethod
+                        ? "You will be redirected to secure hosted checkout. ShipWell never stores card numbers, and your parcel hold clears automatically once payment settles."
+                        : selectedDutyMethod.subtitle ||
+                          "Next you will see payment transfer details and proof upload instructions."}
                 </p>
               </>
             )}
