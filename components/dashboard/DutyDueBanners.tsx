@@ -10,8 +10,10 @@ import { formatUsd, type ShipmentAlert, type ShipmentRecord } from "@/types/trac
  */
 export function DutyDueBanners({
   items,
+  preview = false,
 }: {
   items: Array<{ shipment: ShipmentRecord; alert: ShipmentAlert }>;
+  preview?: boolean;
 }) {
   const { openAction, refreshOpenAlerts } = useShipWell();
   const duty = items.filter((x) => x.alert.kind === "duty" && x.alert.status === "open");
@@ -78,7 +80,9 @@ export function DutyDueBanners({
               type="button"
               className="sw-btn sw-btn-em"
               style={{ flex: "0 0 auto" }}
-              onClick={() => openAction(shipment, alert, () => void refreshOpenAlerts())}
+              onClick={() => {
+                if (!preview) openAction(shipment, alert, () => void refreshOpenAlerts());
+              }}
             >
               <CreditCard className="w-4 h-4" />
               Pay {formatUsd(alert.amount, cur)}

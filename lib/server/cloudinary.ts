@@ -260,6 +260,82 @@ export function registerUploadRoutes(
     }
   });
 
+  /**
+   * Cloudinary blocks public delivery of PDFs by default (HTTP 401). These two routes hand out a
+   * short-lived signed link that redirects to a signed Cloudinary download, so receipts always open.
+   */
+  const linkSig = (u: string, exp: number, secret: string) =>
+    crypto.createHmac("sha256", secret).update(`${u}|${exp}`).digest("hex");
+
+  app.post("/api/files/link", async (req, res) => {
+    try {
+      const actor = await verifyFirebaseAdminAuth(req.headers);
+      if (!actor) {
+        res.status(401).json({ error: "Please log in to open this file." });
+        return;
+      }
+      const cfg = await getCloudinaryConfig();
+      const u = String((req.body || {}).url || "").trim();
+      if (!cfg.configured || !u.startsWith(`https://res.cloudinary.com/${cfg.cloudName}/`)) {
+        res.json({ ok: true, url: u });
+        return;
+      }
+      const exp = Date.now() + 10 * 60 * 1000;
+      res.json({
+        ok: true,
+        url: `/api/files/open?u=${encodeURIComponent(u)}&e=${exp}&s=${linkSig(u, exp, cfg.apiSecret)}`,
+      });
+    } catch (err) {
+      handleServerError(res, err, "Could not open this file.", "file_link");
+    }
+  });
+
+  app.get("/api/files/open", async (req, res) => {
+    try {
+      const cfg = await getCloudinaryConfig();
+      const u = String(req.query.u || "");
+      const exp = Number(req.query.e || 0);
+      const sig = String(req.query.s || "");
+      if (!cfg.configured || exp < Date.now() || !timingSafeMatch(sig, linkSig(u, exp, cfg.apiSecret))) {
+        res.status(403).send("This link has expired. Go back and tap the file again.");
+        return;
+      }
+      const m = u.match(/^https:\/\/res\.cloudinary\.com\/([^/]+)\/(image|raw|video)\/upload\/(?:v\d+\/)?([^?#]+)/);
+      if (!m || m[1] !== cfg.cloudName) {
+        res.status(400).send("Unsupported file.");
+        return;
+      }
+      const resourceType = m[2];
+      let publicId = decodeURIComponent(m[3]);
+      let format = "";
+      if (resourceType !== "raw") {
+        const dot = publicId.lastIndexOf(".");
+        if (dot > 0) {
+          format = publicId.slice(dot + 1);
+          publicId = publicId.slice(0, dot);
+        }
+      }
+      const params: Record<string, string | number> = {
+        public_id: publicId,
+        timestamp: Math.floor(Date.now() / 1000),
+        type: "upload",
+        ...(format ? { format } : {}),
+      };
+      const signature = signCloudinaryParams(params, cfg.apiSecret);
+      const qs = new URLSearchParams({
+        ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])),
+        api_key: cfg.apiKey,
+        signature,
+      });
+      res.redirect(
+        302,
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/${resourceType}/download?${qs}`
+      );
+    } catch (err) {
+      handleServerError(res, err, "Could not open this file.", "file_open");
+    }
+  });
+
   /** Admin connection test for Cloudinary credentials */
   app.post("/api/admin/settings/test-cloudinary", async (req, res) => {
     try {

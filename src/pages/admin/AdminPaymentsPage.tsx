@@ -22,6 +22,7 @@ import toast from "react-hot-toast";
 import { auth } from "@/lib/firebase";
 import { apiFetch } from "@/lib/api-client";
 import { adminPath } from "@/lib/host";
+import { openUploadedFile } from "@/lib/open-file";
 import { formatDateTime, formatMoney } from "@/lib/quote-engine";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useShipWell } from "@/components/providers/ShipWellProvider";
@@ -589,8 +590,10 @@ export default function AdminPaymentsPage() {
                             selected.proof.screenshotUrl.includes("/raw/upload/") ? (
                               <a
                                 href={selected.proof.screenshotUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  void openUploadedFile(selected.proof?.screenshotUrl || "");
+                                }}
                                 className="sw-btn sw-btn-ghost"
                               >
                                 <FileText className="w-4 h-4" />

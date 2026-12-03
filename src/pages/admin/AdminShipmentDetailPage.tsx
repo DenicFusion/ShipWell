@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { PayModeFields, EMPTY_PAY, type PayConfig } from "@/components/admin/PayModeFields";
 import { DueCountdown } from "@/components/DueCountdown";
+import { CustomerPreview } from "@/components/admin/CustomerPreview";
 import { Link, useParams } from "react-router-dom";
 import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
 import { collection, doc, onSnapshot, orderBy, query } from "firebase/firestore";
@@ -174,6 +175,7 @@ export default function AdminShipmentDetailPage() {
   const [chgPlace, setChgPlace] = useState("");
   const [chgTo, setChgTo] = useState<AlertTarget>("receiver");
   const [chgNegotiated, setChgNegotiated] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
   const [chgOriginal, setChgOriginal] = useState("");
   const [chgNegWith, setChgNegWith] = useState("");
   const [chgPay, setChgPay] = useState<PayConfig>(EMPTY_PAY);
@@ -359,14 +361,20 @@ export default function AdminShipmentDetailPage() {
       title={shipment.code}
       openAlertsCount={openAlertsCount}
       topAction={
-        <a
-          href={buildPublicTrackingUrl(shipment.code)}
-          className="sw-btn sw-btn-ghost"
-        >
-          Customer view →
-        </a>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="sw-btn sw-btn-em" onClick={() => setShowPreview(true)}>
+            Preview as customer
+          </button>
+          <a
+            href={buildPublicTrackingUrl(shipment.code)}
+            className="sw-btn sw-btn-ghost"
+          >
+            Public page →
+          </a>
+        </div>
       }
     >
+      {showPreview && <CustomerPreview shipment={shipment} onClose={() => setShowPreview(false)} />}
       <Link to={adminPath("shipments")} className="ad-back">
         <ArrowLeft className="w-4 h-4" />
         All shipments

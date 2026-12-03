@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { openUploadedFile } from "@/lib/open-file";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
@@ -620,8 +621,10 @@ export function ManualPaymentPanel({
                       <div style={{ marginTop: 6 }}>
                         <a
                           href={screenshotUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            void openUploadedFile(screenshotUrl);
+                          }}
                           style={{ fontSize: 12, color: "var(--em)", textDecoration: "underline" }}
                         >
                           Preview uploaded receipt →
@@ -727,8 +730,10 @@ export function ManualPaymentPanel({
               {payment.proof?.screenshotUrl && (
                 <a
                   href={payment.proof.screenshotUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void openUploadedFile(payment.proof?.screenshotUrl || "");
+                  }}
                   className="sw-btn sw-btn-ghost"
                 >
                   View uploaded proof
