@@ -104,12 +104,13 @@ export function fmtSize(n: number): string {
 }
 
 /** Fetches a protected attachment with the user's token and returns an object URL. */
-export async function fetchAttachmentUrl(threadId: string, fileId: string): Promise<string> {
+export async function fetchAttachmentUrl(threadId: string, fileId: string, forceType?: string): Promise<string> {
   const token = await auth.currentUser?.getIdToken();
   const res = await fetch(
     `/api/mail/file?thread=${encodeURIComponent(threadId)}&file=${encodeURIComponent(fileId)}`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
   if (!res.ok) throw new Error("Could not open this file.");
-  return URL.createObjectURL(await res.blob());
+  const blob = await res.blob();
+  return URL.createObjectURL(forceType && blob.type !== forceType ? new Blob([blob], { type: forceType }) : blob);
 }

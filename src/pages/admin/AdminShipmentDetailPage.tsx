@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { PayModeFields, EMPTY_PAY, type PayConfig } from "@/components/admin/PayModeFields";
 import { DueCountdown } from "@/components/DueCountdown";
+import { downloadUploadedFile } from "@/lib/open-file";
 import { CustomerPreview } from "@/components/admin/CustomerPreview";
 import { Link, useParams } from "react-router-dom";
 import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
@@ -1724,6 +1725,17 @@ export default function AdminShipmentDetailPage() {
                             }}
                           >
                             View uploaded document ({al.attachmentName || "file"})
+                          </a>
+                          {" · "}
+                          <a
+                            href={al.attachmentUrl}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              void downloadUploadedFile(al.attachmentUrl || "", al.attachmentName || "document");
+                            }}
+                            style={{ color: "var(--blue)", fontWeight: 600, textDecoration: "underline" }}
+                          >
+                            Download
                           </a>
                         </div>
                       )}
