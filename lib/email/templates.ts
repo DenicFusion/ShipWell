@@ -583,7 +583,7 @@ export function buildDeadlineEmail(params: {
       Time left: <strong class="sw-strong" style="color:#F1F5F9;">about ${days} day${days === 1 ? "" : "s"}</strong>
     </p>
     <p style="margin:0 0 16px 0;">${escapeHtml(consequence)}</p>
-    ${params.note ? `<p style="margin:0 0 16px 0;">Note: ${escapeHtml(params.note)}</p>` : ""}
+    ${params.note ? `<p style="margin:0 0 16px 0;white-space:pre-wrap;">${escapeHtml(params.note)}</p>` : ""}
     <p style="margin:0;">Open your ShipWell dashboard to see the live countdown and pay.</p>
   `;
 
