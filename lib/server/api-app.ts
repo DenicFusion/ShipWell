@@ -1185,6 +1185,8 @@ export function createApiApp(): express.Express {
           ts: x.createdAt?.toMillis ? x.createdAt.toMillis() : 0,
           html: String(x.htmlPreview || ""),
           openedAt: Number(x.openedAt || 0),
+          lastOpenedAt: Number(x.lastOpenedAt || x.openedAt || 0),
+          openCount: Number(x.openCount || 0),
         };
       });
       res.json({ items });
@@ -1911,6 +1913,7 @@ export function createApiApp(): express.Express {
           logs.docs.map((d) =>
             d.ref.update({
               openedAt: Number(d.data().openedAt || 0) || now,
+              lastOpenedAt: now,
               openCount: FieldValue.increment(1),
             })
           )
