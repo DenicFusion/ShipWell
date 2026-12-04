@@ -1203,15 +1203,16 @@ export default function AdminShipmentDetailPage() {
                             style={{ marginBottom: 14, padding: 14, border: "1px solid var(--border)", borderRadius: 14 }}
                             onSubmit={async (e) => {
                               e.preventDefault();
-                              const days = Number(dlDays);
-                              if (dlDays === "" || !Number.isFinite(days) || days < 0) {
+                              const keep = dlDays === "" && Boolean(al.deadlineAt);
+                              const days = keep ? undefined : Number(dlDays);
+                              if (!keep && (dlDays === "" || !Number.isFinite(days) || (days as number) < 0)) {
                                 toast.error("Enter the number of days (0 removes the deadline).");
                                 return;
                               }
                               setBusyAction("deadline");
                               try {
                                 const r = await adminSetChargeDeadline({ shipment, alert: al, days, action: dlAction, note: dlNote });
-                                toast.success(days > 0 ? (r.emailed ? "Deadline saved. Customer emailed." : "Deadline saved. Email could not be sent.") : "Deadline removed.");
+                                toast.success(days === undefined || days > 0 ? (r.emailed ? "Deadline saved. Customer emailed." : "Deadline saved. Email could not be sent.") : "Deadline removed.");
                                 setDlId("");
                                 await loadDetail();
                               } catch (err) {
@@ -1224,7 +1225,7 @@ export default function AdminShipmentDetailPage() {
                             <b style={{ fontSize: 13.5 }}>Customs deadline for {al.chargeType || "this charge"}</b>
                             {al.deadlineAt ? <DeadlineCountdown deadlineAt={al.deadlineAt} action={al.deadlineAction} compact /> : null}
                             <div className="fw">
-                              <label className="lbl" htmlFor="dl-days">Days from now (0 removes it). Counts down for the customer.</label>
+                              <label className="lbl" htmlFor="dl-days">Days from now (0 removes it). Leave empty to keep the current end date and only change the rest.</label>
                               <input id="dl-days" className="field mono" type="number" min="0" max="90" step="0.5" value={dlDays} onChange={(e) => setDlDays(e.target.value)} placeholder="e.g. 5" />
                             </div>
                             <div className="fw">

@@ -553,6 +553,7 @@ export function buildDeadlineEmail(params: {
   action: "returned" | "seized" | "disposed" | "";
   note?: string;
   changed?: boolean;
+  previousAction?: "returned" | "seized" | "disposed" | "";
 }): EmailPayload {
   const baseUrl = getBaseUrl(params.baseUrl);
   const code = sanitizeHeaderText(params.trackingCode).toUpperCase();
@@ -583,6 +584,7 @@ export function buildDeadlineEmail(params: {
       Time left: <strong class="sw-strong" style="color:#F1F5F9;">about ${days} day${days === 1 ? "" : "s"}</strong>
     </p>
     <p style="margin:0 0 16px 0;">${escapeHtml(consequence)}</p>
+    ${params.changed && params.previousAction && params.previousAction !== params.action ? `<p style="margin:0 0 16px 0;"><strong class="sw-strong" style="color:#F1F5F9;">Correction:</strong> this replaces our earlier notice. Please disregard the earlier wording about what may happen to the parcel.</p>` : ""}
     ${params.note ? `<p style="margin:0 0 16px 0;white-space:pre-wrap;">${escapeHtml(params.note)}</p>` : ""}
     <p style="margin:0;">Open your ShipWell dashboard to see the live countdown and pay.</p>
   `;

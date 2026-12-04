@@ -3401,6 +3401,7 @@ export async function adminShipmentUpdate(params: {
             action: dl.deadlineAction,
             note: String(d.note || "").trim().slice(0, 4000),
             changed: Boolean(al.deadlineAt),
+            previousAction: al.deadlineAction || "",
           }),
           { template: "charge_deadline", category: "payments", code, createdBy: actor.email }
         );
