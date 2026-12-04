@@ -1128,7 +1128,7 @@ export function createApiApp(): express.Express {
       }
       const body = (req.body || {}) as {
         code?: string;
-        action?: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid";
+        action?: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid" | "set_deadline";
         data?: Record<string, unknown>;
       };
       if (
@@ -1136,7 +1136,8 @@ export function createApiApp(): express.Express {
         body.action !== "add_customs_charge" &&
         body.action !== "save_next_stop" &&
         body.action !== "negotiate_charge" &&
-        body.action !== "mark_charge_paid"
+        body.action !== "mark_charge_paid" &&
+        body.action !== "set_deadline"
       ) {
         res.status(400).json({ error: "Unknown action." });
         return;

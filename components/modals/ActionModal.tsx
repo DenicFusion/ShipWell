@@ -1,6 +1,7 @@
 "use client";
 
 import { DueCountdown } from "@/components/DueCountdown";
+import { DeadlineCountdown } from "@/components/DeadlineCountdown";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -417,6 +418,11 @@ export function ActionModal({
                 {alert.dueAt ? (
                   <div style={{ marginTop: 2 }}>
                     <DueCountdown dueAt={alert.dueAt} />
+                  </div>
+                ) : null}
+                {alert.deadlineAt ? (
+                  <div style={{ marginTop: 2 }}>
+                    <DeadlineCountdown deadlineAt={alert.deadlineAt} action={alert.deadlineAction} />
                   </div>
                 ) : null}
 

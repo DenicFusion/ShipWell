@@ -1,6 +1,7 @@
 import React from "react";
 import { AlertTriangle, CreditCard } from "lucide-react";
 import { DueCountdown } from "@/components/DueCountdown";
+import { DeadlineCountdown } from "@/components/DeadlineCountdown";
 import { useShipWell } from "@/components/providers/ShipWellProvider";
 import { formatUsd, type ShipmentAlert, type ShipmentRecord } from "@/types/tracking";
 
@@ -61,6 +62,11 @@ export function DutyDueBanners({
                 </small>
               ) : alert.message ? (
                 <small style={{ display: "block", marginTop: 6, lineHeight: 1.55 }}>{alert.message}</small>
+              ) : null}
+              {alert.deadlineAt ? (
+                <div style={{ marginTop: 8 }}>
+                  <DeadlineCountdown deadlineAt={alert.deadlineAt} action={alert.deadlineAction} />
+                </div>
               ) : null}
               {alert.dueAt ? (
                 <div style={{ marginTop: 6 }}>

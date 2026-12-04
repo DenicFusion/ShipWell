@@ -942,9 +942,9 @@ export async function adminFlagShipmentItem(params: {
 
 async function postShipmentUpdate(
   code: string,
-  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid",
+  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid" | "set_deadline",
   data: Record<string, unknown>
-): Promise<{ ok: boolean; alertId?: string }> {
+): Promise<{ ok: boolean; alertId?: string; emailed?: boolean }> {
   const headers = await getAuthHeaders();
   const res = await fetch("/api/admin/shipment-update", {
     method: "POST",
@@ -1238,6 +1238,14 @@ export async function adminSendAlert(params: {
   }
 }
 
+
+function deadlineSentence(days?: number, action?: string): string {
+  if (!days || days <= 0) return "";
+  const end = new Date(Date.now() + days * 86400_000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+  const c = action === "returned" ? " or the parcel may be returned to the sender" : action === "seized" ? " or the parcel may be seized by customs" : action === "disposed" ? " or the parcel may be disposed of by customs" : "";
+  return ` Pay before ${end} UTC${c}.`;
+}
+
 export async function adminAddCustomsCharge(params: {
   shipment: ShipmentRecord;
   chargeType: ChargeType | string;
@@ -1253,6 +1261,8 @@ export async function adminAddCustomsCharge(params: {
   payLinkUrl?: string;
   payMethodId?: string;
   dueHours?: number;
+  deadlineDays?: number;
+  deadlineAction?: string;
   actorUid: string;
   actorEmail: string;
 }): Promise<string> {
@@ -1287,6 +1297,8 @@ export async function adminAddCustomsCharge(params: {
     payLinkUrl: params.payLinkUrl,
     payMethodId: params.payMethodId,
     dueHours: params.dueHours,
+    deadlineDays: params.deadlineDays,
+    deadlineAction: params.deadlineAction,
   });
   const alertId = result.alertId || "";
   const negotiatedNote =
@@ -1313,8 +1325,8 @@ export async function adminAddCustomsCharge(params: {
         updateType: "action_required",
         headline: `${chargeType} due ($${cleanAmount.toFixed(2)})`,
         details: params.heldAt?.trim()
-          ? `${cleanNote}${negotiatedNote} Your parcel is being held at: ${params.heldAt.trim()}.`
-          : `${cleanNote}${negotiatedNote}`,
+          ? `${cleanNote}${negotiatedNote} Your parcel is being held at: ${params.heldAt.trim()}.${deadlineSentence(params.deadlineDays, params.deadlineAction)}`
+          : `${cleanNote}${negotiatedNote}${deadlineSentence(params.deadlineDays, params.deadlineAction)}`,
         hasAccount,
       }),
     }).catch(() => null);
@@ -1335,6 +1347,8 @@ export async function adminNegotiateCharge(params: {
   payLinkUrl?: string;
   payMethodId?: string;
   dueHours?: number;
+  deadlineDays?: number;
+  deadlineAction?: string;
 }): Promise<void> {
   const { shipment, alert } = params;
   const agreed = Number(Number(params.agreedAmount).toFixed(2));
@@ -1349,6 +1363,8 @@ export async function adminNegotiateCharge(params: {
     payLinkUrl: params.payLinkUrl,
     payMethodId: params.payMethodId,
     dueHours: params.dueHours,
+    deadlineDays: params.deadlineDays,
+    deadlineAction: params.deadlineAction,
   });
   const to = params.to || alert.to;
   const targetEmail = to === "sender" ? shipment.senderEmail : shipment.receiverEmail;
@@ -1366,10 +1382,27 @@ export async function adminNegotiateCharge(params: {
       senderFullName: shipment.sender.name,
       updateType: "action_required",
       headline: `${chargeName} updated: $${before.toFixed(2)} → $${agreed.toFixed(2)}`,
-      details: `The ${chargeName.toLowerCase()} was negotiated with ${params.withWho}. The amount to pay is now $${agreed.toFixed(2)}.${params.note ? ` ${params.note}` : ""}`,
+      details: `The ${chargeName.toLowerCase()} was negotiated with ${params.withWho}. The amount to pay is now $${agreed.toFixed(2)}.${params.note ? ` ${params.note}` : ""}${deadlineSentence(params.deadlineDays, params.deadlineAction)}`,
       hasAccount,
     }),
   }).catch(() => null);
+}
+
+/** Sets, changes or removes the customs deadline on an unpaid charge. The server emails the customer. */
+export async function adminSetChargeDeadline(params: {
+  shipment: ShipmentRecord;
+  alert: ShipmentAlert;
+  days: number;
+  action: string;
+  note?: string;
+}): Promise<{ emailed: boolean }> {
+  const r = await postShipmentUpdate(params.shipment.code, "set_deadline", {
+    alertId: params.alert.id,
+    deadlineDays: params.days,
+    deadlineAction: params.action,
+    note: params.note || "",
+  });
+  return { emailed: Boolean((r as { emailed?: boolean }).emailed) };
 }
 
 export async function adminMarkChargePaid(params: {
