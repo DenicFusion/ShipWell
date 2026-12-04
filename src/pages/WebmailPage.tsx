@@ -84,6 +84,8 @@ interface SentMail {
   ts: number;
   html: string;
   openedAt?: number;
+  lastOpenedAt?: number;
+  openCount?: number;
 }
 interface Draft {
   id: string;
@@ -1249,7 +1251,16 @@ export default function WebmailPage() {
                     {m.template}
                     {m.code ? ` · ${m.code}` : ""}
                     {m.status === "failed" || m.status === "bounced" ? ` · ${m.status}` : ""}
-                    {m.openedAt ? " · Opened" : ""}
+                  </div>
+                  <div className="wm-l3">
+                    {m.openedAt ? (
+                      <span className="wm-seen">
+                        ✓ Opened {fmtFull(m.openedAt)}
+                        {(m.openCount || 0) > 1 ? ` · ${m.openCount}×` : ""}
+                      </span>
+                    ) : m.status === "failed" || m.status === "bounced" ? null : (
+                      <span className="wm-unseen">Not opened yet</span>
+                    )}
                   </div>
                 </div>
                 <button
@@ -1492,8 +1503,17 @@ export default function WebmailPage() {
                     <time>{fmtFull(openMail.ts)}</time>
                     <span className="wm-muted">
                       {openMail.status}
-                      {openMail.openedAt ? ` · Opened ${fmtFull(openMail.openedAt)}` : ""}
                     </span>
+                    {openMail.openedAt ? (
+                      <span className="wm-seen">
+                        ✓ Opened {fmtFull(openMail.openedAt)}
+                        {(openMail.openCount || 0) > 1
+                          ? ` · ${openMail.openCount} times, last ${fmtFull(openMail.lastOpenedAt || openMail.openedAt)}`
+                          : ""}
+                      </span>
+                    ) : (
+                      <span className="wm-unseen">Not opened yet</span>
+                    )}
                     <button className={`wm-star ${stars.has(openMail.id) ? "on" : ""}`} onClick={() => toggleStar(openMail.id)} aria-label="Star">
                       <Star className="w-4 h-4" />
                     </button>
@@ -1615,6 +1635,8 @@ textarea.wm-input { resize: vertical; }
 .wm-cbody { flex: 1; min-height: 0; background: none; border: 0; outline: 0; resize: none; color: var(--text); font: inherit; font-size: 15px; padding: 14px; line-height: 1.55; }
 .wm-cfoot { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
 .wm-opened { margin-top: 8px; font-size: 11.5px; color: var(--em); }
+.wm-seen { color: var(--em); font-weight: 600; }
+.wm-unseen { color: var(--muted); opacity: .8; }
 .wm-draftnote { flex-shrink: 0; font-size: 11px; }
 .wm-sendi { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--em); color: #04120C; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
 .wm-sendi:disabled { opacity: .45; cursor: default; }
