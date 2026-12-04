@@ -1237,8 +1237,19 @@ export default function AdminShipmentDetailPage() {
                               </select>
                             </div>
                             <div className="fw">
-                              <label className="lbl" htmlFor="dl-note">Note in the email (optional)</label>
-                              <input id="dl-note" className="field" value={dlNote} onChange={(e) => setDlNote(e.target.value)} maxLength={300} />
+                              <label className="lbl" htmlFor="dl-note">Message to the customer in the email (optional, up to 500 words)</label>
+                              <textarea
+                                id="dl-note"
+                                className="field"
+                                rows={7}
+                                style={{ minHeight: 150, resize: "vertical", lineHeight: 1.55 }}
+                                value={dlNote}
+                                onChange={(e) => setDlNote(e.target.value.slice(0, 4000))}
+                                placeholder="Explain the situation to the customer in your own words (up to 500 words)."
+                              />
+                              <small style={{ color: "var(--muted)" }}>
+                                {(dlNote.trim() ? dlNote.trim().split(/\s+/).length : 0)} / 500 words
+                              </small>
                             </div>
                             <small style={{ color: "var(--muted)" }}>Saving emails the customer the new end date.</small>
                             <div style={{ display: "flex", gap: 8 }}>

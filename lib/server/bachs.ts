@@ -3399,7 +3399,7 @@ export async function adminShipmentUpdate(params: {
             amountFormatted: formatUsd(Number(al.amount || 0), String(al.currency || "USD")),
             deadlineAt: dl.deadlineAt,
             action: dl.deadlineAction,
-            note: String(d.note || "").trim().slice(0, 300),
+            note: String(d.note || "").trim().slice(0, 4000),
             changed: Boolean(al.deadlineAt),
           }),
           { template: "charge_deadline", category: "payments", code, createdBy: actor.email }
