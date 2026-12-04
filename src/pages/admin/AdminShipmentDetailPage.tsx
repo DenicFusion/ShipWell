@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { PayModeFields, EMPTY_PAY, type PayConfig } from "@/components/admin/PayModeFields";
 import { DueCountdown } from "@/components/DueCountdown";
+import { DeadlineCountdown } from "@/components/DeadlineCountdown";
 import { downloadUploadedFile } from "@/lib/open-file";
 import { CustomerPreview } from "@/components/admin/CustomerPreview";
 import { Link, useParams } from "react-router-dom";
@@ -32,6 +33,7 @@ import {
   adminAddCheckpoint,
   adminAddCustomsCharge,
   adminNegotiateCharge,
+  adminSetChargeDeadline,
   adminMarkChargePaid,
   adminClearHold,
   adminResendReceiverInvite,
@@ -181,6 +183,10 @@ export default function AdminShipmentDetailPage() {
   const [chgNegWith, setChgNegWith] = useState("");
   const [chgPay, setChgPay] = useState<PayConfig>(EMPTY_PAY);
   const [negId, setNegId] = useState("");
+  const [dlId, setDlId] = useState("");
+  const [dlDays, setDlDays] = useState("");
+  const [dlAction, setDlAction] = useState("returned");
+  const [dlNote, setDlNote] = useState("");
   const [negAmount, setNegAmount] = useState("");
   const [negWith, setNegWith] = useState("");
   const [negNote, setNegNote] = useState("");
@@ -1063,6 +1069,9 @@ export default function AdminShipmentDetailPage() {
                                       : "site checkout"}
                                 </small>
                                 {!isPaid && al.dueAt ? <DueCountdown dueAt={al.dueAt} compact /> : null}
+                                {!isPaid && al.deadlineAt ? (
+                                  <DeadlineCountdown deadlineAt={al.deadlineAt} action={al.deadlineAction} compact />
+                                ) : null}
                               </div>
                               <strong>
                                 {formatUsd(al.amount, al.currency || "USD")}
@@ -1106,6 +1115,20 @@ export default function AdminShipmentDetailPage() {
                                       className="sw-btn sw-btn-ghost"
                                       style={{ padding: "5px 9px", fontSize: 11.5 }}
                                       onClick={() => {
+                                        setDlId(dlId === al.id ? "" : al.id);
+                                        setNegId("");
+                                        setDlDays("");
+                                        setDlNote("");
+                                        setDlAction(al.deadlineAction || "returned");
+                                      }}
+                                    >
+                                      {al.deadlineAt ? "Edit deadline" : "Set deadline"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="sw-btn sw-btn-ghost"
+                                      style={{ padding: "5px 9px", fontSize: 11.5 }}
+                                      onClick={() => {
                                         setNegId(negId === al.id ? "" : al.id);
                                         setNegAmount(String(al.amount || ""));
                                         setNegWith(al.negotiation?.with || "");
@@ -1116,6 +1139,8 @@ export default function AdminShipmentDetailPage() {
                                           url: al.payLinkUrl || "",
                                           methodId: al.payMethodId || "",
                                           hours: "",
+                                          deadlineDays: "",
+                                          deadlineAction: al.deadlineAction || "returned",
                                         });
                                       }}
                                     >
@@ -1169,6 +1194,63 @@ export default function AdminShipmentDetailPage() {
                           );
                         })}
                       </div>
+                      {dlId && (() => {
+                        const al = dutyList.find((x) => x.id === dlId);
+                        if (!al) return null;
+                        return (
+                          <form
+                            className="ad-form"
+                            style={{ marginBottom: 14, padding: 14, border: "1px solid var(--border)", borderRadius: 14 }}
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              const days = Number(dlDays);
+                              if (dlDays === "" || !Number.isFinite(days) || days < 0) {
+                                toast.error("Enter the number of days (0 removes the deadline).");
+                                return;
+                              }
+                              setBusyAction("deadline");
+                              try {
+                                const r = await adminSetChargeDeadline({ shipment, alert: al, days, action: dlAction, note: dlNote });
+                                toast.success(days > 0 ? (r.emailed ? "Deadline saved. Customer emailed." : "Deadline saved. Email could not be sent.") : "Deadline removed.");
+                                setDlId("");
+                                await loadDetail();
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : "Could not save the deadline.");
+                              } finally {
+                                setBusyAction("");
+                              }
+                            }}
+                          >
+                            <b style={{ fontSize: 13.5 }}>Customs deadline for {al.chargeType || "this charge"}</b>
+                            {al.deadlineAt ? <DeadlineCountdown deadlineAt={al.deadlineAt} action={al.deadlineAction} compact /> : null}
+                            <div className="fw">
+                              <label className="lbl" htmlFor="dl-days">Days from now (0 removes it). Counts down for the customer.</label>
+                              <input id="dl-days" className="field mono" type="number" min="0" max="90" step="0.5" value={dlDays} onChange={(e) => setDlDays(e.target.value)} placeholder="e.g. 5" />
+                            </div>
+                            <div className="fw">
+                              <label className="lbl" htmlFor="dl-act">If not paid by then</label>
+                              <select id="dl-act" className="field" value={dlAction} onChange={(e) => setDlAction(e.target.value)}>
+                                <option value="returned">Parcel may be returned to sender</option>
+                                <option value="seized">Parcel may be seized by customs</option>
+                                <option value="disposed">Parcel may be disposed of</option>
+                                <option value="none">No consequence stated</option>
+                              </select>
+                            </div>
+                            <div className="fw">
+                              <label className="lbl" htmlFor="dl-note">Note in the email (optional)</label>
+                              <input id="dl-note" className="field" value={dlNote} onChange={(e) => setDlNote(e.target.value)} maxLength={300} />
+                            </div>
+                            <small style={{ color: "var(--muted)" }}>Saving emails the customer the new end date.</small>
+                            <div style={{ display: "flex", gap: 8 }}>
+                              <button type="submit" disabled={busyAction !== ""} className="sw-btn sw-btn-em">
+                                {busyAction === "deadline" ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                                Save and email customer
+                              </button>
+                              <button type="button" className="sw-btn sw-btn-ghost" onClick={() => setDlId("")}>Cancel</button>
+                            </div>
+                          </form>
+                        );
+                      })()}
                       {negId && (() => {
                         const al = dutyList.find((x) => x.id === negId);
                         if (!al) return null;
@@ -1196,6 +1278,8 @@ export default function AdminShipmentDetailPage() {
                                   payLinkUrl: negPay.url,
                                   payMethodId: negPay.methodId,
                                   dueHours: negPay.hours ? Number(negPay.hours) : undefined,
+                                  deadlineDays: negPay.deadlineDays ? Number(negPay.deadlineDays) : undefined,
+                                  deadlineAction: negPay.deadlineAction,
                                 });
                                 toast.success("Negotiation recorded. Customer notified.");
                                 setNegId("");
@@ -1275,6 +1359,8 @@ export default function AdminShipmentDetailPage() {
                           payLinkUrl: chgPay.url,
                           payMethodId: chgPay.methodId,
                           dueHours: chgPay.hours ? Number(chgPay.hours) : undefined,
+                          deadlineDays: chgPay.deadlineDays ? Number(chgPay.deadlineDays) : undefined,
+                          deadlineAction: chgPay.deadlineAction,
                           actorUid: user.uid,
                           actorEmail: adminEmail,
                         });

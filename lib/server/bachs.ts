@@ -33,6 +33,7 @@ import {
 import { dispatchTransactionalEmail } from "../email/sender.ts";
 import {
   buildChargePaidEmail,
+  buildDeadlineEmail,
   buildHoldReleasedEmail,
   buildReceiverInviteEmail,
   buildReceiverOnItsWayEmail,
@@ -3161,10 +3162,10 @@ async function shipmentHasCustoms(
 export async function adminShipmentUpdate(params: {
   actor: VerifiedServerUser;
   code: string;
-  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid";
+  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid" | "set_deadline";
   data: Record<string, any>;
   origin?: string;
-}): Promise<{ ok: boolean; alertId?: string; allowedStages?: string[] }> {
+}): Promise<{ ok: boolean; alertId?: string; allowedStages?: string[]; emailed?: boolean }> {
   const code = String(params.code || "").trim().toUpperCase();
   if (!isValidTrackingCode(code)) throw new Error("Valid tracking code is required.");
   const db = getAdminDb();
@@ -3281,6 +3282,25 @@ export async function adminShipmentUpdate(params: {
     return { payMode: mode, link, methodId, dueAt };
   };
 
+  const parseDeadline = (
+    src: Record<string, any>,
+    prev?: ShipmentAlert
+  ): { deadlineAt: number | null; deadlineAction: "returned" | "seized" | "disposed" | "" } => {
+    const act = ["returned", "seized", "disposed"].includes(String(src.deadlineAction))
+      ? (String(src.deadlineAction) as "returned" | "seized" | "disposed")
+      : src.deadlineAction === "" || src.deadlineAction === "none"
+        ? ""
+        : ((prev?.deadlineAction as "returned" | "seized" | "disposed" | "") || "");
+    const raw = src.deadlineDays;
+    const days = Number(raw);
+    let at: number | null = prev?.deadlineAt ?? null;
+    if (raw !== undefined && raw !== null && raw !== "" && Number.isFinite(days)) {
+      if (days <= 0) at = null;
+      else at = now + Math.min(days, 90) * 86400_000;
+    }
+    return { deadlineAt: at, deadlineAction: at ? act : "" };
+  };
+
   if (params.action === "negotiate_charge") {
     const alertId = String(d.alertId || "").trim();
     const agreed = Number(Number(d.agreedAmount).toFixed(2));
@@ -3298,10 +3318,11 @@ export async function adminShipmentUpdate(params: {
     }
     const before = Number(al.amount || 0);
     const original = Number(al.negotiation?.originalAmount ?? before);
-    if (Math.abs(agreed - before) < 0.005 && !d.to && !d.payMode && !d.dueHours) throw new Error("The agreed amount is the same as the current amount.");
+    if (Math.abs(agreed - before) < 0.005 && !d.to && !d.payMode && !d.dueHours && !d.deadlineDays) throw new Error("The agreed amount is the same as the current amount.");
     const chargeName = String(al.chargeType || "Customs charge");
     const to = d.to === "sender" ? "sender" : d.to === "receiver" ? "receiver" : al.to;
     const pay = await parsePay(d, al);
+    const dl = parseDeadline(d, al);
     const prevPay = (al.payment || {}) as Record<string, unknown>;
     const evLabel = `${chargeName} negotiated: $${before.toFixed(2)} → $${agreed.toFixed(2)}`;
     const evNote = `Agreed with ${withWho}.${nnote ? ` ${nnote}` : ""}`;
@@ -3316,6 +3337,8 @@ export async function adminShipmentUpdate(params: {
       payLinkUrl: pay.payMode === "link" ? pay.link : FieldValue.delete(),
       payMethodId: pay.payMode === "manual" ? pay.methodId : FieldValue.delete(),
       dueAt: pay.dueAt ?? FieldValue.delete(),
+      deadlineAt: dl.deadlineAt ?? FieldValue.delete(),
+      deadlineAction: dl.deadlineAt ? dl.deadlineAction : FieldValue.delete(),
       payment: { ...prevPay, status: "unpaid", checkoutId: null, checkoutUrl: null, lastError: null },
     });
     batch.set(shipRef.collection("events").doc(), {
@@ -3333,6 +3356,61 @@ export async function adminShipmentUpdate(params: {
     await batch.commit();
     await audit("negotiate_charge", `${chargeName} $${before.toFixed(2)} -> $${agreed.toFixed(2)} with ${withWho}`);
     return { ok: true, alertId };
+  }
+
+  if (params.action === "set_deadline") {
+    const alertId = String(d.alertId || "").trim();
+    if (!alertId) throw new Error("Choose the charge to update.");
+    const alertRef = shipRef.collection("alerts").doc(alertId);
+    const aSnap = await alertRef.get();
+    if (!aSnap.exists) throw new Error("Charge not found.");
+    const al = aSnap.data() as ShipmentAlert;
+    if (al.status === "resolved" || al.payment?.status === "paid") {
+      throw new Error("This charge is already paid, so it has no deadline.");
+    }
+    const dl = parseDeadline({ ...d, deadlineAction: d.deadlineAction ?? "" }, al);
+    const chargeName = String(al.chargeType || al.title || "Customs charge");
+    await alertRef.update({
+      deadlineAt: dl.deadlineAt ?? FieldValue.delete(),
+      deadlineAction: dl.deadlineAt ? dl.deadlineAction : FieldValue.delete(),
+    });
+    const whenTxt = dl.deadlineAt
+      ? new Date(dl.deadlineAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC"
+      : "";
+    const evLabel = dl.deadlineAt ? `${chargeName} deadline set: ${whenTxt}` : `${chargeName} deadline removed`;
+    await shipRef.collection("events").add({
+      stage: shipment.status, label: evLabel,
+      loc: String(shipment.hold?.location || "") || `${shipment.receiver?.city || ""}, ${shipment.receiver?.country || ""}`,
+      note: String(d.note || "").trim().slice(0, 300) || (dl.deadlineAt ? "Customs clearance deadline." : "The customs deadline was lifted."),
+      kind: "action", ts: now, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    const to = al.to === "sender" ? shipment.senderEmail : shipment.receiverEmail;
+    const toName = al.to === "sender" ? shipment.sender?.name : shipment.receiver?.name;
+    let emailed = false;
+    if (to && dl.deadlineAt) {
+      try {
+        await dispatchTransactionalEmail(
+          to,
+          buildDeadlineEmail({
+            baseUrl: params.origin,
+            trackingCode: code,
+            recipientName: toName || "Customer",
+            chargeType: chargeName,
+            amountFormatted: formatUsd(Number(al.amount || 0), String(al.currency || "USD")),
+            deadlineAt: dl.deadlineAt,
+            action: dl.deadlineAction,
+            note: String(d.note || "").trim().slice(0, 300),
+            changed: Boolean(al.deadlineAt),
+          }),
+          { template: "charge_deadline", category: "payments", code, createdBy: actor.email }
+        );
+        emailed = true;
+      } catch {
+        /* the deadline is saved; the email is best-effort */
+      }
+    }
+    await audit("set_deadline", `${chargeName} ${dl.deadlineAt ? whenTxt : "removed"}`);
+    return { ok: true, alertId, emailed };
   }
 
   if (params.action === "mark_charge_paid") {
@@ -3417,6 +3495,7 @@ export async function adminShipmentUpdate(params: {
   const negWith = String(d.negotiatedWith || "").trim().slice(0, 160);
   const negotiated = Number.isFinite(origAmt) && origAmt > amount && Boolean(negWith);
   const addPay = await parsePay(d);
+  const addDl = parseDeadline(d);
   const nextStage = status === "In Transit" || status === "At Hub" ? "Customs" : status;
   const evLabel = negotiated
     ? `${chargeType} added after negotiation ($${origAmt.toFixed(2)} → $${amount.toFixed(2)})`
@@ -3432,6 +3511,7 @@ export async function adminShipmentUpdate(params: {
     ...(addPay.payMode === "link" ? { payLinkUrl: addPay.link } : {}),
     ...(addPay.payMode === "manual" ? { payMethodId: addPay.methodId } : {}),
     ...(addPay.dueAt ? { dueAt: addPay.dueAt } : {}),
+    ...(addDl.deadlineAt ? { deadlineAt: addDl.deadlineAt, deadlineAction: addDl.deadlineAction } : {}),
     ...(negotiated
       ? { negotiation: { originalAmount: origAmt, agreedAmount: amount, with: negWith, note, at: now, by: actor.email } }
       : {}),

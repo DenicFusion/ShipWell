@@ -543,6 +543,68 @@ export function buildCustomsChargeEmail(params: {
   };
 }
 
+export function buildDeadlineEmail(params: {
+  baseUrl?: string;
+  trackingCode: string;
+  recipientName: string;
+  chargeType: string;
+  amountFormatted: string;
+  deadlineAt: number;
+  action: "returned" | "seized" | "disposed" | "";
+  note?: string;
+  changed?: boolean;
+}): EmailPayload {
+  const baseUrl = getBaseUrl(params.baseUrl);
+  const code = sanitizeHeaderText(params.trackingCode).toUpperCase();
+  const first = sanitizeHeaderText(firstName(params.recipientName));
+  const trackUrl = `${baseUrl}/dashboard/track/${encodeURIComponent(code)}`;
+  const when = new Date(params.deadlineAt).toLocaleString("en-GB", {
+    dateStyle: "full",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }) + " UTC";
+  const days = Math.max(0, Math.ceil((params.deadlineAt - Date.now()) / 86400_000));
+  const consequence =
+    params.action === "returned"
+      ? "If the charge is not paid by then, the parcel may be returned to the sender."
+      : params.action === "seized"
+        ? "If the charge is not paid by then, the parcel may be seized by customs."
+        : params.action === "disposed"
+          ? "If the charge is not paid by then, the parcel may be disposed of by customs."
+          : "Please settle the charge before this time to avoid delays.";
+
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;">Hello ${escapeHtml(first)}.</p>
+    <p style="margin:0 0 16px 0;">
+      ${params.changed ? "The customs deadline" : "A customs deadline"} for <strong class="sw-strong" style="color:#F1F5F9;">${escapeHtml(params.chargeType)}</strong> (${escapeHtml(params.amountFormatted)}) on shipment <strong style="font-family:'JetBrains Mono',Consolas,monospace;color:#34D399;">${escapeHtml(code)}</strong> ${params.changed ? "has been updated" : "has been set"}.
+    </p>
+    <p style="margin:0 0 16px 0;">
+      Pay before: <strong style="font-family:'JetBrains Mono',Consolas,monospace;color:#FBBF24;font-size:16px;">${escapeHtml(when)}</strong><br>
+      Time left: <strong class="sw-strong" style="color:#F1F5F9;">about ${days} day${days === 1 ? "" : "s"}</strong>
+    </p>
+    <p style="margin:0 0 16px 0;">${escapeHtml(consequence)}</p>
+    ${params.note ? `<p style="margin:0 0 16px 0;">Note: ${escapeHtml(params.note)}</p>` : ""}
+    <p style="margin:0;">Open your ShipWell dashboard to see the live countdown and pay.</p>
+  `;
+
+  return {
+    subject: sanitizeHeaderText(`Customs deadline (${code}): pay before ${when}`),
+    preheader: `${params.chargeType} must be paid before ${when}`,
+    html: renderEmailShell({
+      baseUrl,
+      preheader: `Pay before ${when}`,
+      heading: params.changed ? "Customs deadline updated" : "Customs deadline set",
+      bodyHtml,
+      ctaLabel: "Pay now",
+      ctaUrl: trackUrl,
+      fallbackUrl: trackUrl,
+      footerHtml:
+        'Customs clearance notice for an active ShipWell shipment. Questions? Email <a href="mailto:support@mail.shipwell.cc" style="color:#94A3B8;text-decoration:underline;">support@mail.shipwell.cc</a>.',
+    }),
+    text: `Customs deadline for ${code}: pay ${params.chargeType} (${params.amountFormatted}) before ${when}.\n${consequence}\nOpen: ${trackUrl}`,
+  };
+}
+
 export function buildChargePaidEmail(params: {
   baseUrl?: string;
   trackingCode: string;

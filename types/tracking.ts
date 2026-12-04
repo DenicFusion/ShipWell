@@ -164,6 +164,9 @@ export interface ShipmentAlert {
   payMethodId?: string;
   /** Deadline set by admin; shown to the customer as a live countdown. */
   dueAt?: number;
+  /** Customs clearance deadline (ms). After it the parcel may be returned / seized. */
+  deadlineAt?: number;
+  deadlineAction?: "returned" | "seized" | "disposed" | "";
   to: AlertTarget;
   kind: AlertKind;
   chargeType?: ChargeType | string | null;

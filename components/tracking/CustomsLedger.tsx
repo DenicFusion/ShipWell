@@ -17,6 +17,7 @@ import {
 import toast from "react-hot-toast";
 import { auth, db } from "@/lib/firebase";
 import { DueCountdown } from "@/components/DueCountdown";
+import { DeadlineCountdown } from "@/components/DeadlineCountdown";
 import { useShipWell } from "@/components/providers/ShipWellProvider";
 import { apiFetch } from "@/lib/api-client";
 import { openBachsOverlay } from "@/lib/bachs-overlay";
@@ -466,6 +467,11 @@ h1{font-size:20px;margin:0 0 6px}small{color:#64748b}
                     {!isPaid && al.dueAt ? (
                       <span style={{ display: "block", marginTop: 4 }}>
                         <DueCountdown dueAt={al.dueAt} compact />
+                      </span>
+                    ) : null}
+                    {!isPaid && al.deadlineAt ? (
+                      <span style={{ display: "block", marginTop: 4 }}>
+                        <DeadlineCountdown deadlineAt={al.deadlineAt} action={al.deadlineAction} compact />
                       </span>
                     ) : null}
                     {neg && (

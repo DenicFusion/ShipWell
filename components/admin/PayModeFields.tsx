@@ -7,9 +7,11 @@ export interface PayConfig {
   url: string;
   methodId: string;
   hours: string;
+  deadlineDays: string;
+  deadlineAction: string;
 }
 
-export const EMPTY_PAY: PayConfig = { mode: "site", url: "", methodId: "", hours: "" };
+export const EMPTY_PAY: PayConfig = { mode: "site", url: "", methodId: "", hours: "", deadlineDays: "", deadlineAction: "returned" };
 
 /** "How will the customer pay?" plus the time they have. Used on new charges and on negotiations. */
 export function PayModeFields({
@@ -108,6 +110,35 @@ export function PayModeFields({
           onChange={(e) => onChange({ ...value, hours: e.target.value })}
           placeholder="e.g. 72"
         />
+      </div>
+      <div className="fw">
+        <label className="lbl" htmlFor={`${idPrefix}-dl`}>
+          Customs deadline, in days (optional, e.g. 5 starts a 5d 0h 0m 0s countdown)
+        </label>
+        <input
+          id={`${idPrefix}-dl`}
+          className="field mono"
+          type="number"
+          min="0"
+          max="90"
+          step="0.5"
+          value={value.deadlineDays}
+          onChange={(e) => onChange({ ...value, deadlineDays: e.target.value })}
+          placeholder="e.g. 5"
+        />
+        {value.deadlineDays ? (
+          <select
+            className="field"
+            style={{ marginTop: 8 }}
+            value={value.deadlineAction}
+            onChange={(e) => onChange({ ...value, deadlineAction: e.target.value })}
+          >
+            <option value="returned">If unpaid: parcel may be returned to sender</option>
+            <option value="seized">If unpaid: parcel may be seized by customs</option>
+            <option value="disposed">If unpaid: parcel may be disposed of</option>
+            <option value="none">No consequence stated</option>
+          </select>
+        ) : null}
       </div>
     </div>
   );
