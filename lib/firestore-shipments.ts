@@ -1392,7 +1392,7 @@ export async function adminNegotiateCharge(params: {
 export async function adminSetChargeDeadline(params: {
   shipment: ShipmentRecord;
   alert: ShipmentAlert;
-  days: number;
+  days?: number;
   action: string;
   note?: string;
 }): Promise<{ emailed: boolean }> {
