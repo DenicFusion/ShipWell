@@ -1233,6 +1233,18 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
     }
   });
 
+  /** Removes an email from the Sent list. It does not recall an email that was already delivered. */
+  app.delete("/api/mail/sent/:id", async (req, res) => {
+    try {
+      const actor = await needActor(req, res, true);
+      if (!actor) return;
+      await getAdminDb().collection("emailLogs").doc(String(req.params.id)).delete();
+      res.json({ ok: true });
+    } catch (err) {
+      fail(res, err, "Could not delete this email.", "mail_sent_delete");
+    }
+  });
+
   app.delete("/api/mail/canned/:id", async (req, res) => {
     try {
       const actor = await needActor(req, res, true);
