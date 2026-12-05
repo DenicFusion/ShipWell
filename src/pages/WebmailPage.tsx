@@ -24,6 +24,7 @@ import {
   Send,
   ShieldAlert,
   Star,
+  Trash2,
   UserCheck,
   Users,
   X,
@@ -785,6 +786,7 @@ export default function WebmailPage() {
   const [msgs, setMsgs] = useState<{ id: string; items: Msg[] }>({ id: "", items: [] });
   const [sent, setSent] = useState<SentMail[]>([]);
   const [sentLoading, setSentLoading] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [openId, setOpenId] = useState("");
   const [q, setQ] = useState("");
@@ -1484,10 +1486,33 @@ export default function WebmailPage() {
             <>
               <div className="wm-rhead">
                 <div className="wm-tools">
-                  <button className="wm-icon wm-back" onClick={() => setOpenId("")} aria-label="Back">
+                  <button className="wm-icon wm-back" onClick={() => { setOpenId(""); setConfirmDel(false); }} aria-label="Back">
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <span className="wm-tsp" />
+                  <button
+                    className="wm-icon"
+                    style={confirmDel ? { width: "auto", padding: "0 12px", color: "#f87171", fontWeight: 700 } : undefined}
+                    aria-label="Delete from Sent"
+                    onClick={async () => {
+                      if (!confirmDel) {
+                        setConfirmDel(true);
+                        return;
+                      }
+                      try {
+                        await api(`/api/mail/sent/${encodeURIComponent(openMail.id)}`, "DELETE");
+                        setSent((list) => list.filter((x) => x.id !== openMail.id));
+                        setOpenId("");
+                        toast.success("Removed from Sent. The customer's copy is not affected.");
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : "Could not delete.");
+                      } finally {
+                        setConfirmDel(false);
+                      }
+                    }}
+                  >
+                    {confirmDel ? "Tap again to delete" : <Trash2 className="w-4 h-4" />}
+                  </button>
                 </div>
                 <h2 className="wm-subject">{openMail.subject}</h2>
                 <div className="wm-meta">
