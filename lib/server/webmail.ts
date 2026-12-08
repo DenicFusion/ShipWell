@@ -1,3 +1,4 @@
+import { runDeadlineReminders } from "./deadline-reminders.ts";
 import crypto from "node:crypto";
 import type express from "express";
 import type { DocumentReference } from "firebase-admin/firestore";
@@ -504,6 +505,7 @@ export function registerWebmailRoutes(app: express.Express, deps: Deps) {
         };
       });
       void checkStaleThreads().catch(() => undefined);
+      void runDeadlineReminders().catch(() => undefined);
       res.json({ items });
     } catch (err) {
       fail(res, err, "Could not load messages.", "mail_threads");
