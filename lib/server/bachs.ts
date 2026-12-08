@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { watchDeadline } from "./deadline-reminders.ts";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import {
   ADMIN_EMAIL,
@@ -3355,6 +3356,7 @@ export async function adminShipmentUpdate(params: {
     batch.set(teaserRef, { latestEvent: { label: evLabel, loc: String(shipment.hold?.location || "") || `${shipment.receiver?.city || ""}`, ts: now }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     await batch.commit();
     await audit("negotiate_charge", `${chargeName} $${before.toFixed(2)} -> $${agreed.toFixed(2)} with ${withWho}`);
+    await watchDeadline(code, alertId);
     return { ok: true, alertId };
   }
 
@@ -3411,6 +3413,7 @@ export async function adminShipmentUpdate(params: {
       }
     }
     await audit("set_deadline", `${chargeName} ${dl.deadlineAt ? whenTxt : "removed"}`);
+    await watchDeadline(code, alertId);
     return { ok: true, alertId, emailed };
   }
 
@@ -3536,5 +3539,6 @@ export async function adminShipmentUpdate(params: {
   }, { merge: true });
   await batch.commit();
   await audit("add_customs_charge", `${chargeType} $${amount.toFixed(2)} ${currency}${hold ? " (held)" : ""}`);
+  await watchDeadline(code, alertId);
   return { ok: true, alertId };
 }

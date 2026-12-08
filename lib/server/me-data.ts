@@ -1,3 +1,4 @@
+import { runDeadlineReminders } from "./deadline-reminders.ts";
 import type express from "express";
 import { Timestamp } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb, verifyFirebaseAdminAuth } from "./firebase-admin.ts";
@@ -118,6 +119,7 @@ export function registerMeDataRoutes(
         res.status(401).json({ error: "Sign in required." });
         return;
       }
+      void runDeadlineReminders().catch(() => undefined);
       const data = await buildDashboard({ uid: a.uid, email: a.email, emailVerified: a.emailVerified });
       res.set("Cache-Control", "no-store");
       res.json({ ok: true, ...data });

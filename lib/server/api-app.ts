@@ -1,3 +1,4 @@
+import { runDeadlineReminders } from "./deadline-reminders.ts";
 import crypto from "node:crypto";
 import express from "express";
 import { FieldValue } from "firebase-admin/firestore";
@@ -1882,6 +1883,19 @@ export function createApiApp(): express.Express {
       res.status(200).json({ ok: true, threadId: targetThreadRef.id, ticketCode });
     } catch (err) {
       handleServerError(res, err, "Inbound email webhook failed.", "inbound_email");
+    }
+  });
+
+  app.get("/api/cron/deadline-reminders", async (req, res) => {
+    try {
+      const secret = process.env.CRON_SECRET || "";
+      if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+        res.status(401).json({ error: "Unauthorized" });
+        return;
+      }
+      res.json({ ok: true, ...(await runDeadlineReminders(getOrigin(req), true)) });
+    } catch (err) {
+      handleServerError(res, err, "Reminder check failed.", "cron_deadline");
     }
   });
 
