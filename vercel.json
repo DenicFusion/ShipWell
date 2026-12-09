@@ -70,8 +70,8 @@
     }
   ],
   "crons": [
-    { "path": "/api/cron/stale-threads", "schedule": "0 7 * * *" },
-    { "path": "/api/cron/deadline-reminders", "schedule": "0 17 * * *" }
+    { "path": "/api/cron/deadline-reminders", "schedule": "0 6 * * *" },
+    { "path": "/api/cron/deadline-reminders", "schedule": "0 18 * * *" }
   ],
   "functions": {
     "api/index.ts": {

@@ -578,7 +578,7 @@ export function buildDeadlineEmail(params: {
   const bodyHtml = `
     <p style="margin:0 0 16px 0;">Hello ${escapeHtml(first)}.</p>
     <p style="margin:0 0 16px 0;">
-      ${params.reminder ? "Reminder: about 24 hours are left on the customs deadline" : params.changed ? "The customs deadline" : "A customs deadline"} for <strong class="sw-strong" style="color:#F1F5F9;">${escapeHtml(params.chargeType)}</strong> (${escapeHtml(params.amountFormatted)}) on shipment <strong style="font-family:'JetBrains Mono',Consolas,monospace;color:#34D399;">${escapeHtml(code)}</strong>${params.reminder ? "." : params.changed ? " has been updated." : " has been set."}
+      ${params.reminder ? "Reminder: less than 24 hours are left on the customs deadline" : params.changed ? "The customs deadline" : "A customs deadline"} for <strong class="sw-strong" style="color:#F1F5F9;">${escapeHtml(params.chargeType)}</strong> (${escapeHtml(params.amountFormatted)}) on shipment <strong style="font-family:'JetBrains Mono',Consolas,monospace;color:#34D399;">${escapeHtml(code)}</strong>${params.reminder ? "." : params.changed ? " has been updated." : " has been set."}
     </p>
     <p style="margin:0 0 16px 0;">
       Pay before: <strong style="font-family:'JetBrains Mono',Consolas,monospace;color:#FBBF24;font-size:16px;">${escapeHtml(when)}</strong><br>
@@ -593,14 +593,14 @@ export function buildDeadlineEmail(params: {
   return {
     subject: sanitizeHeaderText(
       params.reminder
-        ? `Reminder: 24 hours left to pay customs (${code})`
+        ? `Reminder: customs payment due soon (${code})`
         : `Customs deadline (${code}): pay before ${when}`
     ),
     preheader: `${params.chargeType} must be paid before ${when}`,
     html: renderEmailShell({
       baseUrl,
       preheader: `Pay before ${when}`,
-      heading: params.reminder ? "24 hours left" : params.changed ? "Customs deadline updated" : "Customs deadline set",
+      heading: params.reminder ? "Less than 24 hours left" : params.changed ? "Customs deadline updated" : "Customs deadline set",
       bodyHtml,
       ctaLabel: "Pay now",
       ctaUrl: trackUrl,
