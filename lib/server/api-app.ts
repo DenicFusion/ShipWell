@@ -1,3 +1,4 @@
+import { checkStaleThreads } from "./webmail.ts";
 import { runDeadlineReminders } from "./deadline-reminders.ts";
 import crypto from "node:crypto";
 import express from "express";
@@ -1893,7 +1894,8 @@ export function createApiApp(): express.Express {
         res.status(401).json({ error: "Unauthorized" });
         return;
       }
-      res.json({ ok: true, ...(await runDeadlineReminders(getOrigin(req), true)) });
+      const stale = await checkStaleThreads(true).catch(() => 0);
+      res.json({ ok: true, stale, ...(await runDeadlineReminders(getOrigin(req), true)) });
     } catch (err) {
       handleServerError(res, err, "Reminder check failed.", "cron_deadline");
     }
