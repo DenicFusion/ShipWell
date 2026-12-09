@@ -34,6 +34,7 @@ import {
   adminAddCustomsCharge,
   adminNegotiateCharge,
   adminSetChargeDeadline,
+  adminSendChargeReminder,
   adminMarkChargePaid,
   adminClearHold,
   adminResendReceiverInvite,
@@ -187,6 +188,8 @@ export default function AdminShipmentDetailPage() {
   const [dlDays, setDlDays] = useState("");
   const [dlAction, setDlAction] = useState("returned");
   const [dlNote, setDlNote] = useState("");
+  const [dlRemind, setDlRemind] = useState("24");
+  const [remindConfirmId, setRemindConfirmId] = useState("");
   const [negAmount, setNegAmount] = useState("");
   const [negWith, setNegWith] = useState("");
   const [negNote, setNegNote] = useState("");
@@ -1110,6 +1113,33 @@ export default function AdminShipmentDetailPage() {
                                 </button>
                                 {!isPaid && !isRefunded && (
                                   <>
+                                    {al.deadlineAt ? (
+                                      <button
+                                        type="button"
+                                        className="sw-btn sw-btn-ghost"
+                                        style={{ padding: "5px 9px", fontSize: 11.5 }}
+                                        disabled={busyAction !== ""}
+                                        onClick={async () => {
+                                          if (remindConfirmId !== al.id) {
+                                            setRemindConfirmId(al.id);
+                                            toast("Tap Send reminder again to email the customer now.");
+                                            return;
+                                          }
+                                          setRemindConfirmId("");
+                                          setBusyAction("remind");
+                                          try {
+                                            await adminSendChargeReminder({ shipment, alert: al });
+                                            toast.success("Reminder emailed to the customer.");
+                                          } catch (err) {
+                                            toast.error(err instanceof Error ? err.message : "Could not send the reminder.");
+                                          } finally {
+                                            setBusyAction("");
+                                          }
+                                        }}
+                                      >
+                                        {remindConfirmId === al.id ? "Confirm send" : "Send reminder"}
+                                      </button>
+                                    ) : null}
                                     <button
                                       type="button"
                                       className="sw-btn sw-btn-ghost"
@@ -1120,6 +1150,7 @@ export default function AdminShipmentDetailPage() {
                                         setDlDays("");
                                         setDlNote("");
                                         setDlAction(al.deadlineAction || "returned");
+                                        setDlRemind(String(al.remindHoursBefore || 24));
                                       }}
                                     >
                                       {al.deadlineAt ? "Edit deadline" : "Set deadline"}
@@ -1211,7 +1242,7 @@ export default function AdminShipmentDetailPage() {
                               }
                               setBusyAction("deadline");
                               try {
-                                const r = await adminSetChargeDeadline({ shipment, alert: al, days, action: dlAction, note: dlNote });
+                                const r = await adminSetChargeDeadline({ shipment, alert: al, days, action: dlAction, note: dlNote, remindHours: Number(dlRemind) || 24 });
                                 toast.success(days === undefined || days > 0 ? (r.emailed ? "Deadline saved. Customer emailed." : "Deadline saved. Email could not be sent.") : "Deadline removed.");
                                 setDlId("");
                                 await loadDetail();
@@ -1236,6 +1267,10 @@ export default function AdminShipmentDetailPage() {
                                 <option value="disposed">Parcel may be disposed of</option>
                                 <option value="none">No consequence stated</option>
                               </select>
+                            </div>
+                            <div className="fw">
+                              <label className="lbl" htmlFor="dl-rem">Automatic reminder email: hours before the deadline</label>
+                              <input id="dl-rem" className="field mono" type="number" min="1" max="168" value={dlRemind} onChange={(e) => setDlRemind(e.target.value)} placeholder="24" />
                             </div>
                             <div className="fw">
                               <label className="lbl" htmlFor="dl-note">Message to the customer in the email (optional, up to 500 words)</label>

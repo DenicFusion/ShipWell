@@ -3163,7 +3163,7 @@ async function shipmentHasCustoms(
 export async function adminShipmentUpdate(params: {
   actor: VerifiedServerUser;
   code: string;
-  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid" | "set_deadline";
+  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid" | "set_deadline" | "send_reminder";
   data: Record<string, any>;
   origin?: string;
 }): Promise<{ ok: boolean; alertId?: string; allowedStages?: string[]; emailed?: boolean }> {
@@ -3372,9 +3372,11 @@ export async function adminShipmentUpdate(params: {
     }
     const dl = parseDeadline({ ...d, deadlineAction: d.deadlineAction ?? "" }, al);
     const chargeName = String(al.chargeType || al.title || "Customs charge");
+    const rh = Number(d.remindHours);
     await alertRef.update({
       deadlineAt: dl.deadlineAt ?? FieldValue.delete(),
       deadlineAction: dl.deadlineAt ? dl.deadlineAction : FieldValue.delete(),
+      ...(Number.isFinite(rh) && rh >= 1 ? { remindHoursBefore: Math.min(Math.round(rh), 168) } : {}),
     });
     const whenTxt = dl.deadlineAt
       ? new Date(dl.deadlineAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC"
@@ -3415,6 +3417,41 @@ export async function adminShipmentUpdate(params: {
     await audit("set_deadline", `${chargeName} ${dl.deadlineAt ? whenTxt : "removed"}`);
     await watchDeadline(code, alertId);
     return { ok: true, alertId, emailed };
+  }
+
+  if (params.action === "send_reminder") {
+    const alertId = String(d.alertId || "").trim();
+    if (!alertId) throw new Error("Choose the charge to remind about.");
+    const alertRef = shipRef.collection("alerts").doc(alertId);
+    const aSnap = await alertRef.get();
+    if (!aSnap.exists) throw new Error("Charge not found.");
+    const al = aSnap.data() as ShipmentAlert;
+    if (al.status === "resolved" || al.payment?.status === "paid") {
+      throw new Error("This charge is already paid.");
+    }
+    const to = al.to === "sender" ? shipment.senderEmail : shipment.receiverEmail;
+    const toName = al.to === "sender" ? shipment.sender?.name : shipment.receiver?.name;
+    if (!to) throw new Error("No email address on file for the billed party.");
+    const chargeName = String(al.chargeType || al.title || "Customs charge");
+    const r = await dispatchTransactionalEmail(
+      to,
+      buildDeadlineEmail({
+        baseUrl: params.origin,
+        trackingCode: code,
+        recipientName: toName || "Customer",
+        chargeType: chargeName,
+        amountFormatted: formatUsd(Number(al.amount || 0), String(al.currency || "USD")),
+        deadlineAt: al.deadlineAt || 0,
+        action: (al.deadlineAction as "returned" | "seized" | "disposed" | "") || "",
+        reminder: true,
+        note: String(d.note || "").trim().slice(0, 4000),
+      }),
+      { template: "charge_reminder_manual", category: "payments", code, createdBy: actor.email }
+    );
+    if (r.status === "failed") throw new Error(r.error || "The email could not be sent.");
+    await alertRef.update({ lastReminderAt: now });
+    await audit("send_reminder", `${chargeName} reminder emailed`);
+    return { ok: true, alertId, emailed: true };
   }
 
   if (params.action === "mark_charge_paid") {

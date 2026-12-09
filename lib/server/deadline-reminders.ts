@@ -63,7 +63,7 @@ export async function runDeadlineReminders(baseUrl?: string, force = false): Pro
     await backfill().catch(() => undefined);
   }
 
-  const due = await db.collection("deadlineWatch").where("deadlineAt", "<=", now + DAY).limit(100).get();
+  const due = await db.collection("deadlineWatch").where("deadlineAt", "<=", now + 7 * DAY).limit(100).get();
   let reminded = 0;
   let passed = 0;
 
@@ -101,6 +101,8 @@ export async function runDeadlineReminders(baseUrl?: string, force = false): Pro
         continue;
       }
 
+      const lead = Math.min(Math.max(Number(al.remindHoursBefore) || 24, 1), 168) * 3600_000;
+      if (deadlineAt - now > lead) continue;
       if ((al as { deadlineReminderFor?: number }).deadlineReminderFor === deadlineAt) continue;
       const to = al.to === "sender" ? shipment.senderEmail : shipment.receiverEmail;
       const toName = al.to === "sender" ? shipment.sender?.name : shipment.receiver?.name;
