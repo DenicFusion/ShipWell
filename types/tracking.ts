@@ -166,6 +166,8 @@ export interface ShipmentAlert {
   dueAt?: number;
   /** Customs clearance deadline (ms). After it the parcel may be returned / seized. */
   deadlineAt?: number;
+  /** Hours before the deadline when the automatic reminder email goes out (default 24). */
+  remindHoursBefore?: number;
   deadlineAction?: "returned" | "seized" | "disposed" | "";
   to: AlertTarget;
   kind: AlertKind;

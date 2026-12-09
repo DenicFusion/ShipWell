@@ -942,7 +942,7 @@ export async function adminFlagShipmentItem(params: {
 
 async function postShipmentUpdate(
   code: string,
-  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid" | "set_deadline",
+  action: "add_checkpoint" | "add_customs_charge" | "save_next_stop" | "negotiate_charge" | "mark_charge_paid" | "set_deadline" | "send_reminder",
   data: Record<string, unknown>
 ): Promise<{ ok: boolean; alertId?: string; emailed?: boolean }> {
   const headers = await getAuthHeaders();
@@ -1395,14 +1395,28 @@ export async function adminSetChargeDeadline(params: {
   days?: number;
   action: string;
   note?: string;
+  remindHours?: number;
 }): Promise<{ emailed: boolean }> {
   const r = await postShipmentUpdate(params.shipment.code, "set_deadline", {
     alertId: params.alert.id,
     deadlineDays: params.days,
     deadlineAction: params.action,
     note: params.note || "",
+    remindHours: params.remindHours,
   });
   return { emailed: Boolean((r as { emailed?: boolean }).emailed) };
+}
+
+/** Emails the billed party a reminder right now (live "time left" in the email). */
+export async function adminSendChargeReminder(params: {
+  shipment: ShipmentRecord;
+  alert: ShipmentAlert;
+  note?: string;
+}): Promise<void> {
+  await postShipmentUpdate(params.shipment.code, "send_reminder", {
+    alertId: params.alert.id,
+    note: params.note || "",
+  });
 }
 
 export async function adminMarkChargePaid(params: {
