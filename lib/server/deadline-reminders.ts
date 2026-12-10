@@ -87,6 +87,24 @@ export async function runDeadlineReminders(baseUrl?: string, force = false): Pro
 
       if (deadlineAt <= now) {
         if ((al as { deadlinePassedNotified?: number }).deadlinePassedNotified !== deadlineAt) {
+          const toP = al.to === "sender" ? shipment.senderEmail : shipment.receiverEmail;
+          const toNameP = al.to === "sender" ? shipment.sender?.name : shipment.receiver?.name;
+          if (toP) {
+            await dispatchTransactionalEmail(
+              toP,
+              buildDeadlineEmail({
+                baseUrl,
+                trackingCode: code,
+                recipientName: toNameP || "Customer",
+                chargeType: chargeName,
+                amountFormatted: formatUsd(Number(al.amount || 0), String(al.currency || "USD")),
+                deadlineAt,
+                action: (al.deadlineAction as "returned" | "seized" | "disposed" | "") || "",
+                expired: true,
+              }),
+              { template: "charge_deadline_passed", category: "payments", code, createdBy: "deadline-reminder" }
+            ).catch(() => undefined);
+          }
           await notifyAdmins({
             title: "Customs deadline passed",
             body: `${code}: ${chargeName} (${formatUsd(Number(al.amount || 0), String(al.currency || "USD"))}) is still unpaid.`,
