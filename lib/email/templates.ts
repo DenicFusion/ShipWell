@@ -554,6 +554,7 @@ export function buildDeadlineEmail(params: {
   note?: string;
   changed?: boolean;
   reminder?: boolean;
+  expired?: boolean;
   previousAction?: "returned" | "seized" | "disposed" | "";
 }): EmailPayload {
   const baseUrl = getBaseUrl(params.baseUrl);
@@ -566,6 +567,7 @@ export function buildDeadlineEmail(params: {
     timeZone: "UTC",
   }) + " UTC";
   const days = Math.max(0, Math.ceil((params.deadlineAt - Date.now()) / 86400_000));
+  const expired = params.deadlineAt > 0 && params.deadlineAt <= Date.now();
   const hrs = Math.max(0, Math.round((params.deadlineAt - Date.now()) / 3600_000));
   const leftTxt = hrs >= 48 ? `${Math.round(hrs / 24)} days` : `${hrs} hour${hrs === 1 ? "" : "s"}`;
   const consequence =
@@ -577,7 +579,7 @@ export function buildDeadlineEmail(params: {
           ? "If the charge is not paid by then, the parcel may be disposed of by customs."
           : "Please settle the charge before this time to avoid delays.";
 
-  const bodyHtml = `
+  const liveBodyHtml = `
     <p style="margin:0 0 16px 0;">Hello ${escapeHtml(first)}.</p>
     <p style="margin:0 0 16px 0;">
       ${params.reminder ? "Reminder: about ${leftTxt} are left on the customs deadline" : params.changed ? "The customs deadline" : "A customs deadline"} for <strong class="sw-strong" style="color:#F1F5F9;">${escapeHtml(params.chargeType)}</strong> (${escapeHtml(params.amountFormatted)}) on shipment <strong style="font-family:'JetBrains Mono',Consolas,monospace;color:#34D399;">${escapeHtml(code)}</strong>${params.reminder ? "." : params.changed ? " has been updated." : " has been set."}
@@ -592,9 +594,31 @@ export function buildDeadlineEmail(params: {
     <p style="margin:0;">Open your ShipWell dashboard to see the live countdown and pay.</p>
   `;
 
+  const expiredConsequence =
+    params.action === "returned"
+      ? "The parcel may now be returned to the sender."
+      : params.action === "seized"
+        ? "The parcel may now be seized by customs."
+        : params.action === "disposed"
+          ? "The parcel may now be disposed of by customs."
+          : "Please settle it as soon as possible to avoid further action.";
+  const expiredBodyHtml = `
+    <p style="margin:0 0 16px 0;">Hello ${escapeHtml(first)}.</p>
+    <p style="margin:0 0 16px 0;">
+      The customs deadline for <strong class="sw-strong" style="color:#F1F5F9;">${escapeHtml(params.chargeType)}</strong> (${escapeHtml(params.amountFormatted)}) on shipment <strong style="font-family:'JetBrains Mono',Consolas,monospace;color:#34D399;">${escapeHtml(code)}</strong> has passed and the charge is still unpaid.
+    </p>
+    <p style="margin:0 0 16px 0;">Deadline was: <strong style="font-family:'JetBrains Mono',Consolas,monospace;color:#FBBF24;">${escapeHtml(when)}</strong></p>
+    <p style="margin:0 0 16px 0;">${escapeHtml(expiredConsequence)} Please pay now, or contact support straight away if you need help.</p>
+    ${params.note ? `<p style="margin:0 0 16px 0;white-space:pre-wrap;">${escapeHtml(params.note)}</p>` : ""}
+    <p style="margin:0;">Open your ShipWell dashboard to pay.</p>
+  `;
+  const bodyHtml = expired && (params.reminder || params.expired) ? expiredBodyHtml : liveBodyHtml;
+
   return {
     subject: sanitizeHeaderText(
-      params.reminder
+      expired && (params.reminder || params.expired)
+        ? `Customs deadline passed (${code}): payment still due`
+        : params.reminder
         ? `Reminder: customs payment due soon (${code})`
         : `Customs deadline (${code}): pay before ${when}`
     ),
@@ -602,7 +626,7 @@ export function buildDeadlineEmail(params: {
     html: renderEmailShell({
       baseUrl,
       preheader: `Pay before ${when}`,
-      heading: params.reminder ? "Customs payment reminder" : params.changed ? "Customs deadline updated" : "Customs deadline set",
+      heading: expired && (params.reminder || params.expired) ? "Customs deadline passed" : params.reminder ? "Customs payment reminder" : params.changed ? "Customs deadline updated" : "Customs deadline set",
       bodyHtml,
       ctaLabel: "Pay now",
       ctaUrl: trackUrl,
