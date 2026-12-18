@@ -21,6 +21,27 @@ export const PLACES: Record<string, PlaceInfo> = {
   Australia: { city: "Sydney", lat: -33.87, lon: 151.21 },
   "United States": { city: "New York", lat: 40.71, lon: -74.01 },
   Canada: { city: "Toronto", lat: 43.65, lon: -79.38 },
+  Colombia: { city: "Bogotá", lat: 4.71, lon: -74.07 },
+  Netherlands: { city: "Amsterdam", lat: 52.37, lon: 4.9 },
+  Spain: { city: "Madrid", lat: 40.42, lon: -3.7 },
+  Italy: { city: "Milan", lat: 45.46, lon: 9.19 },
+  Singapore: { city: "Singapore", lat: 1.35, lon: 103.82 },
+  Brazil: { city: "São Paulo", lat: -23.55, lon: -46.63 },
+  Mexico: { city: "Mexico City", lat: 19.43, lon: -99.13 },
+  Ireland: { city: "Dublin", lat: 53.35, lon: -6.26 },
+  Portugal: { city: "Lisbon", lat: 38.72, lon: -9.14 },
+  Switzerland: { city: "Zurich", lat: 47.38, lon: 8.54 },
+  Sweden: { city: "Stockholm", lat: 59.33, lon: 18.07 },
+  Poland: { city: "Warsaw", lat: 52.23, lon: 21.01 },
+  Turkey: { city: "Istanbul", lat: 41.01, lon: 28.98 },
+  "Saudi Arabia": { city: "Riyadh", lat: 24.71, lon: 46.68 },
+  Egypt: { city: "Cairo", lat: 30.04, lon: 31.24 },
+  Morocco: { city: "Casablanca", lat: 33.57, lon: -7.59 },
+  "South Korea": { city: "Seoul", lat: 37.57, lon: 126.98 },
+  Malaysia: { city: "Kuala Lumpur", lat: 3.14, lon: 101.69 },
+  Philippines: { city: "Manila", lat: 14.6, lon: 120.98 },
+  Argentina: { city: "Buenos Aires", lat: -34.6, lon: -58.38 },
+  Chile: { city: "Santiago", lat: -33.45, lon: -70.67 },
 };
 
 export const COUNTRIES = Object.keys(PLACES);
@@ -89,6 +110,27 @@ export function getDefaultOriginCountry(): string {
     if (/Africa\/Accra/i.test(tz)) return "Ghana";
     if (/Africa\/Johannesburg/i.test(tz)) return "South Africa";
     if (/Africa\/Nairobi/i.test(tz)) return "Kenya";
+    if (/America\/(Bogota)/i.test(tz)) return "Colombia";
+    if (/Europe\/Amsterdam/i.test(tz)) return "Netherlands";
+    if (/Europe\/Madrid/i.test(tz)) return "Spain";
+    if (/Asia\/Singapore/i.test(tz)) return "Singapore";
+    if (/America\/(Sao_Paulo|Bahia|Fortaleza)/i.test(tz)) return "Brazil";
+    if (/America\/(Mexico_City|Monterrey)/i.test(tz)) return "Mexico";
+    if (/Europe\/Dublin/i.test(tz)) return "Ireland";
+    if (/Europe\/Lisbon/i.test(tz)) return "Portugal";
+    if (/Europe\/Zurich/i.test(tz)) return "Switzerland";
+    if (/Europe\/Stockholm/i.test(tz)) return "Sweden";
+    if (/Europe\/Warsaw/i.test(tz)) return "Poland";
+    if (/(Europe|Asia)\/Istanbul/i.test(tz)) return "Turkey";
+    if (/Asia\/Riyadh/i.test(tz)) return "Saudi Arabia";
+    if (/Africa\/Cairo/i.test(tz)) return "Egypt";
+    if (/Africa\/Casablanca/i.test(tz)) return "Morocco";
+    if (/Asia\/Seoul/i.test(tz)) return "South Korea";
+    if (/Asia\/Kuala_Lumpur/i.test(tz)) return "Malaysia";
+    if (/Asia\/Manila/i.test(tz)) return "Philippines";
+    if (/America\/Argentina\//i.test(tz)) return "Argentina";
+    if (/America\/Santiago/i.test(tz)) return "Chile";
+    if (/Europe\/(Rome|Milan)/i.test(tz)) return "Italy";
   } catch {
     // ignore
   }
